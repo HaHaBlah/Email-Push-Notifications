@@ -1,0 +1,25 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "read": {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.dev.vars": "deny",
+      "*.env.example": "allow"
+    },
+    "edit": "ask",
+    "external_directory": "ask",
+    "bash": {
+      "*": "ask",
+      "npm run deploy*": "deny",
+      "npx wrangler deploy*": "deny",
+      "npx wrangler delete*": "deny",
+      "npx wrangler secret*": "deny",
+      "git push*": "deny",
+      "wrangler deploy*": "deny",
+      "wrangler delete*": "deny",
+      "wrangler secret*": "deny"
+    }
+  }
+}
