@@ -6,20 +6,35 @@
       "*.env": "deny",
       "*.env.*": "deny",
       "*.dev.vars": "deny",
-      "*.env.example": "allow"
+      "*.env.example": "allow",
+      "*.dev.vars.example": "allow"
     },
-    "edit": "ask",
+    "edit": "allow",
     "external_directory": "ask",
     "bash": {
       "*": "ask",
+      "npm test*": "allow",
+      "npm run test*": "allow",
+      "npm run typecheck*": "allow",
+      "npm install*": "allow",
+      "node --test*": "allow",
+      "git status*": "allow",
+      "git diff*": "allow",
+      "git log*": "allow",
+      "git add*": "allow",
+      "git commit*": "allow",
+      "ls*": "allow",
+      "cat*": "allow",
+      "mkdir*": "allow",
+      "rm -rf*": "deny",
       "npm run deploy*": "deny",
       "npx wrangler deploy*": "deny",
-      "npx wrangler delete*": "deny",
-      "npx wrangler secret*": "deny",
-      "git push*": "deny",
       "wrangler deploy*": "deny",
+      "npx wrangler delete*": "deny",
       "wrangler delete*": "deny",
-      "wrangler secret*": "deny"
+      "npx wrangler secret*": "deny",
+      "wrangler secret*": "deny",
+      "git push*": "deny"
     }
   }
 }

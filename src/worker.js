@@ -1,3 +1,5 @@
+import PostalMime from "postal-mime";
+
 const TRIAGE_SCHEMA = {
   type: "object",
   properties: {
@@ -30,56 +32,124 @@ const DEFAULT_MODELS = [
   "@cf/meta/llama-3.1-8b-instruct"
 ];
 
+const generateToken = () => crypto.randomUUID ? crypto.randomUUID() : "token_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const token = url.searchParams.get("token");
 
-    if (url.pathname === "/test") {
+    if (url.pathname === "/settings") {
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (token !== adminToken) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      return new Response("Settings UI placeholder", { headers: { "Content-Type": "text/plain" } });
+    }
+
+    if (url.pathname === "/test/inbound") {
+      let body;
+      if (request.method === "GET") {
+        body = { sender: "Test Sender", subject: "Test Subject", body: "This is a test email body for simulating urgent notifications." };
+      } else {
+        body = await request.json();
+      }
+      const result = await runTriage(body.sender, body.subject, body.body, env);
+      return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+    }
+
+    if (url.pathname === "/test/ai") {
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (token !== adminToken) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      const body = await request.json();
+      const result = await runTriage(body.sender, body.subject, body.body, env);
+      return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+    }
+
+    if (url.pathname.startsWith("/test/notify/")) {
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (token !== adminToken) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      const targetId = url.pathname.split("/").pop();
+      const result = { targetId, status: "simulated", message: `Push notification to ${targetId} would be sent` };
+      return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+    }
+
+    if (url.pathname === "/inbound/email") {
+      const ingestToken = await getOrInitToken(env, "INGEST_TOKEN");
+      if (token !== ingestToken) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+
+      const contentType = request.headers.get("content-type") || "";
+      let sender, subject, bodyText;
+
+      if (contentType.includes("application/json")) {
+        const payload = await request.json();
+
+        if (payload.email) {
+          sender = payload.email.from || "Unknown Sender";
+          subject = payload.email.subject || "(No Subject)";
+          bodyText = payload.email.body || payload.email.text || "";
+        } else {
+          sender = payload.sender || "Unknown Sender";
+          subject = payload.subject || "(No Subject)";
+          bodyText = payload.body || payload.text || "";
+        }
+      } else {
+        const rawEmail = await request.text();
+        const parsed = await parseEmail(rawEmail);
+        sender = parsed.from || "Unknown Sender";
+        subject = parsed.subject || "(No Subject)";
+        bodyText = parsed.body || "";
+      }
+
       try {
-        const result = await runTriage(
-          "test-sender@example.com",
-          "CRITICAL: Emergency system outage",
-          "The database crashed 5 minutes ago, please reply immediately.",
-          env
-        );
-        return new Response(JSON.stringify(result, null, 2), {
-          headers: { "Content-Type": "application/json" }
-        });
+        await runTriage(sender, subject, bodyText, env);
+        return new Response("Email processed", { status: 200 });
       } catch (err) {
-        return new Response(`Error executing triage: ${err.message}`, { status: 500 });
+        console.error("Worker Execution Error:", err);
+        try {
+          await sendPushoverAlert(env, {
+            title: "⚠️ Email Triage Failed",
+            message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${err.message.slice(0, 150)}`,
+            sound: "falling",
+            priority: 0
+          });
+        } catch (pushErr) {
+          console.error("Failed to send failure alert to Pushover:", pushErr);
+        }
+        return new Response("Email processing failed", { status: 500 });
       }
     }
 
-    return new Response("Email triage worker is active. Visit /test to run a test alert.", {
+    return new Response("Email triage worker is active.", {
       headers: { "Content-Type": "text/plain" }
     });
   },
 
   async email(message, env, ctx) {
-    const sender = message.from || "Unknown Sender";
-    const subject = message.headers.get("subject") || "(No Subject)";
-
     try {
       const rawEmail = await new Response(message.raw).text();
-      let bodyText = rawEmail;
-      const headerEndIndex = rawEmail.indexOf("\r\n\r\n");
-      if (headerEndIndex !== -1) {
-        bodyText = rawEmail.slice(headerEndIndex + 4);
-      }
+      const parsed = await parseEmail(rawEmail);
 
-      const cleanedBody = bodyText
-        .replace(/<[^>]*>/g, " ")
-        .replace(/Content-Type:[^\n]+/gi, "")
-        .replace(/Content-Transfer-Encoding:[^\n]+/gi, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 2000);
+      const sender = parsed.from || "Unknown Sender";
+      const subject = parsed.subject || "(No Subject)";
+      const bodyText = parsed.body || "";
 
-      await runTriage(sender, subject, cleanedBody, env);
+      await runTriage(sender, subject, bodyText, env);
     } catch (err) {
       console.error("Worker Execution Error:", err);
 
       try {
+        const rawEmail = await new Response(message.raw).text();
+        const parsed = await parseEmail(rawEmail);
+        const sender = parsed.from || "Unknown Sender";
+        const subject = parsed.subject || "(No Subject)";
+
         await sendPushoverAlert(env, {
           title: "⚠️ Email Triage Failed",
           message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${err.message.slice(0, 150)}`,
@@ -92,6 +162,55 @@ export default {
     }
   }
 };
+
+async function parseEmail(rawEmail) {
+  try {
+    const parsed = await PostalMime.parse(rawEmail);
+    const from = parsed.from ? (parsed.from.name ? `${parsed.from.name} <${parsed.from.address}>` : parsed.from.address) : "";
+    const subject = parsed.subject || "";
+    let body = parsed.text || parsed.html || "";
+
+    if (parsed.html && !body) {
+      body = parsed.html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    body = body.slice(0, 2000);
+
+    return { from, subject, body };
+  } catch (parseErr) {
+    const headerEndIndex = rawEmail.indexOf("\r\n\r\n");
+    let body = "";
+    if (headerEndIndex !== -1) {
+      body = rawEmail.slice(headerEndIndex + 4);
+    }
+
+    body = body
+      .replace(/<[^>]*>/g, " ")
+      .replace(/Content-Type:[^\n]+/gi, "")
+      .replace(/Content-Transfer-Encoding:[^\n]+/gi, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 2000);
+
+    const subjectMatch = rawEmail.match(/Subject:([^\r\n]*)/i);
+    const subject = subjectMatch ? subjectMatch[1].replace(/^=\?=\?/, "").replace(/=\?=\?/, "") : "(No Subject)";
+    const fromMatch = rawEmail.match(/From:([^\r\n]*)/i);
+    const from = fromMatch ? fromMatch[1].replace(/<([^>]*)>/, "$1").trim() : "Unknown Sender";
+
+    return { from, subject, body };
+  }
+}
+
+async function getOrInitToken(env, key) {
+  if (env.KV) {
+    const existing = await env.KV.get(key);
+    if (existing) return existing;
+    const newToken = generateToken();
+    await env.KV.put(key, newToken);
+    return newToken;
+  }
+  return env[key] || generateToken();
+}
 
 function getConfiguredModels(env) {
   if (!env.AI_MODELS || typeof env.AI_MODELS !== "string") {
@@ -158,7 +277,6 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
       break;
     } catch (err) {
       errors.push(`${model}: ${err.message}`);
-      console.warn(`Fallback triggered after ${model} failed:`, err.message);
     }
   }
 

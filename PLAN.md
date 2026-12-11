@@ -1,86 +1,57 @@
 # Plan
 
 ## What this should do
-The user receives an email, it is analysed for importance, and if it is important according to the user's rules, a push notification is sent to their phone.
+Receive incoming emails, analyze them for urgency using user-editable rules and selectable AI models, and send mobile push notifications to one or more configured targets.
 
 ## Who will use it
-Anyone. General public.
+General public (1-click deploy, zero custom domain required by default) and technical/self-hosted users (custom domains, custom providers, Docker/Node).
 
 ## Must have
-- 1-click deploy. Minimise the work the end user does.
-- Two setup paths: 1-click, or customised.
-- Choose AI model and provider (default: Cloudflare).
-- Edit the rules for what counts as important.
-- Choose push methods. Several at once, including two of the same (e.g. two Pushover accounts).
-- At every step of the pipeline, users can test whether that step is working.
+- **1-click deploy** via Deploy to Cloudflare button with auto-provisioned KV namespace for settings.
+- **No-domain inbound option ($0 creator cost, no expiry):** Support HTTP webhook ingest (`POST /inbound/email?token=<INGEST_TOKEN>`) compatible with free tiers of CloudMailin (`@cloudmailin.net`) and Resend Inbound (`@<id>.resend.app`), alongside native Cloudflare Email Routing (`email()` handler) for users with a domain.
+- **Passwordless settings UI:** Single minimal settings page protected by an auto-generated secret capability URL (`/settings?token=<ADMIN_TOKEN>`) or optional Cloudflare Access, with no top nav bar or UI bloat.
+- **Configurable AI:** Selectable provider and model (default: Cloudflare Workers AI `cloudflare/auto` -> Llama 3.3 -> Gemma 4 -> Llama 3.1; optional Clef decision model and OpenAI-compatible endpoints) plus user-editable urgency rules/prompt.
+- **Multi-target mobile push:** Ordered list of notification targets supporting multiple channels at once and duplicate accounts of the same channel. Supported adapters:
+  - `ntfy` (default, zero-account, auto-generated high-entropy topic + optional custom server/token)
+  - `pushover` (`app_token`, `user_key`, `sound`, `priority`)
+  - `telegram` (`bot_token`, `chat_id`, plus helper endpoint to detect `chat_id` from `getUpdates`)
+  - `bark` (iOS APNs URL/key, optional custom server, sound/level)
+  - `gotify` (server URL + app token)
+  - `pushbullet` (`access_token`)
+  - `discord` (webhook URL, with mobile-push channel-setting note in UI)
+  - `slack` (incoming webhook URL)
+  - `webhook` (generic JSON `POST` URL + custom headers for Apprise, Home Assistant, n8n)
+- **Step-by-step pipeline testing:** Every stage is independently testable via `/settings` buttons and protected endpoints:
+  1. Inbound status / simulated email ingest check (`GET /test/inbound`, `POST /test/inbound`)
+  2. AI triage dry-run without sending notifications (`POST /test/ai`)
+  3. Per-target push delivery test (`POST /test/notify/:targetId`)
 
 ## Nice to have
-- Self-hostable, with no Cloudflare account needed.
-- Updates to the main repo reach other users' copies.
+- Self-hostable runtime adapter (Node/Docker HTTP server reusing the core pipeline without Cloudflare bindings).
+- Upstream update guide / GitHub Actions sync workflow for forked repos.
 
 ## Not doing
-- No bloated interface: no top nav bar or extra details.
-
-## Limits to accept (proposed)
-- No domain needed by default: users sign up for CloudMailin, get a generated address and forward mail to it.
-  Free plan: 10,000 emails a month, 512 KB per message, so mail with large attachments will not get through.
-- Users with a Cloudflare domain can use Email Routing instead (customised setup).
-- CloudMailin's free plan could change in future; no third party can promise an address forever. Keep receivers swappable.
-- No shared domain run by the author: it would put everyone's mail through the author's account.
-- Some work or school accounts block forwarding to outside addresses.
-- "All push options" means: a few built in, a generic webhook for the rest, and one file per new method.
-- The user's normal inbox stays the main copy.
-
-## Design (proposed)
-- `core`: rules, classification and notification. No Cloudflare-specific code, so self-hosting can reuse it.
-- `classifiers`: Clef, Workers AI chat, any OpenAI-compatible API.
-- `notifiers`: Pushover, ntfy, Telegram, Discord, webhook. Settings hold a list, so duplicates work.
-- `receivers`: CloudMailin webhook (default), Cloudflare Email Routing.
-- `settings page`: one page, no password. The first visit creates a secret link to bookmark. Stored in Workers KV (approved new resource).
-- Defaults work without opening advanced settings.
-- The first visit claims the settings page, so setup must be done right after deploying. Deleting the stored key in the Cloudflare dashboard resets it.
-- Default notifier for new users: ntfy (free). Pushover needs a one-time purchase after its trial.
-- The webhook address contains its own random token, shown on the settings page.
-- Cloudflare Access is an optional extra; it must not block the webhook.
-
-## Step tests (each shows pass or fail and a plain reason)
-1. Forwarding: show any Gmail confirmation code, and when mail last arrived.
-2. Receiving: accept a sample message sent to the webhook.
-3. Reading: show the decoded sender, subject and text of a sample.
-4. Deciding: run a sample through the model and rules, without notifying.
-5. Notifying: send a test push to each target separately.
-6. End to end: user sends a real email and sees each step's result.
+- No email-sending notifiers (`send_email` binding) — alerts must be mobile push notifications.
+- No Web Push / VAPID PWA in v1 (avoids Service Worker, subscription storage, and iOS Home Screen friction).
+- No bloated multi-page dashboard or top navigation bar.
 
 ## Phases
-### 1. Fix what exists
-- [x] Add tests and CI
-- [x] Read replies from `response` or `choices[0].message.content`
-- [ ] Protect or remove the public `/test` route
-- [ ] Decode base64, quoted-printable and non-English subjects (`postal-mime` approved)
-- [ ] Optional forwarding to a verified address
-### 2. Make it configurable
-- [ ] Split into core, classifiers and notifiers
-- [ ] Multiple notification targets
-- [ ] Editable rules
-- [ ] Settings page with secret link
-- [ ] CloudMailin receiver (try forwarding from Gmail and Outlook first)
-- [ ] Step tests
-### 3. Make it shareable
-- [ ] Public repo and Deploy button; try it from a second account
-- [ ] Setup guide for forwarding and email routing
-- [ ] Opt-in update workflow
-- [ ] Privacy note: which providers see email text
-### 4. Later
-- [ ] Self-hosted version (Docker, reads an existing mailbox)
 
-## Decision models (Clef, Clairic)
-- Clef: good fit for urgent yes/no and category. Returns probabilities, writes no text.
-- Clairic: extraction model, in preview. Not needed at first.
-- Reliability on this task is unproven. Before making Clef the default, compare it with the current model on at least 50 made-up or anonymised emails, including tricky ones. Count missed urgent mail separately from false alarms.
+### Phase 1: Core Reliability & Pipeline Tests
+- [x] Fix `invokeModel` to read both `aiData.response` and `aiData.choices?.[0]?.message?.content` so `cloudflare/auto` and Gemma 4 work.
+- [x] Parse MIME emails properly (`postal-mime`) including base64, quoted-printable, HTML stripping, and non-English subjects.
+- [x] Add `ADMIN_TOKEN` and `INGEST_TOKEN` auth helpers (auto-generated in KV on first request if unset in env).
+- [x] Replace public `/test` with protected step-by-step endpoints: `/test/inbound`, `/test/ai`, and `/test/notify/:targetId`.
+- [x] Add `POST /inbound/email` webhook handler (supporting CloudMailin and Resend Inbound payloads) feeding the same core triage pipeline as `email()`.
+- [x] Expand `test/worker.test.js` to cover all Phase 1 behavior and pass `npm test`.
 
-## Done means (proposed)
-- A new user without a domain gets a first notification within 10 minutes.
-- Tests pass on every push.
+### Phase 2: Modular Core, Notifiers & Providers
+- [ ] Extract platform-agnostic `src/core/` (`triage.js`, `parse-email.js`, `config.js`) with zero Cloudflare-specific globals.
+- [ ] Implement `src/notifiers/` registry supporting `ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, and generic `webhook`, dispatching to all enabled targets via `Promise.allSettled`.
+- [ ] Implement `src/providers/` supporting Workers AI chat/JSON, `@cf/cloudflare/clef`, and OpenAI-compatible endpoints.
+- [ ] Add unit tests for every notifier adapter, multi-target/duplicate dispatch, and provider fallback.
 
-## Open questions
-- Is CloudMailin seeing forwarded mail acceptable? (It must go in the privacy note.)
+### Phase 3: Minimal Settings UI & One-Click Deploy
+- [ ] Configure KV binding (`SETTINGS_KV`) in `wrangler.jsonc` for auto-provisioning on Deploy button click.
+- [ ] Serve a clean, single-page HTML UI at `/settings` (no nav bar) to edit rules/prompt, AI model/provider, and notification targets, with inline test buttons for each pipeline step and each notifier.
+- [ ] Update `README.md` with the Deploy to Cloudflare button, zero-domain setup (CloudMailin / Resend Inbound), custom-domain setup, and pipeline verification steps.

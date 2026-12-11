@@ -1,34 +1,27 @@
 # Project: outlook-email-pushover
 
-AI email triage on Cloudflare. Email Routing delivers mail to a Worker, Workers AI
-classifies it, and only urgent mail is pushed to Pushover.
+AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated against user rules by an LLM or decision model, and urgent mail triggers mobile push notifications.
 
 ## Current state
-- One stateless Worker (`src/worker.js`) with `fetch` and `email` handlers.
-- Config in `wrangler.jsonc`. No KV, D1, R2, Queues or Durable Objects.
-- Goal: a project anyone can deploy with minimal clicks.
-- `PLAN.md` holds the requirements, design and phases. Read it before starting.
+- Entry point: `src/worker.js` (`fetch` + `email` handlers). Config: `wrangler.jsonc`.
+- Read `PLAN.md` for architecture, requirements, and active phase tasks.
 
 ## Commands
 - `npm install`
-- `npm test` (run after every change; all must pass)
+- `npm test` (run after every change; all tests must pass before moving on)
 - `npm run dev` (serves http://localhost:8787)
-- `npm run tail` (live logs)
 
-## How to work
-- One small task at a time. State the plan before editing.
-- Do not add features, dependencies or Cloudflare resources unless PLAN.md asks.
-- Check current Cloudflare docs before relying on a limit, binding or API.
-- Every pipeline step must stay testable by the user (see "Step tests" in `PLAN.md`).
-- Keep `README.md` accurate when behaviour or setup changes.
-- Say what you tested and what you could not test.
+## Autonomous execution workflow
+- Work through an entire Phase from `PLAN.md` in a single session without stopping between tasks unless blocked by a missing requirement or denied permission.
+- For each task in the active phase: write/update tests, implement the code, run `npm test`, and fix any failures immediately.
+- Once all tasks in the phase pass `npm test`, update `PLAN.md` checkboxes and `README.md` if setup/behavior changed, create a local git commit (`git add -A && git commit -m "<phase summary>"`), and present a concise summary of changes and test results.
 
 ## Hard rules
-- No code comments, ever: none in source, tests, config or workflow files, including JSDoc and TODOs.
-  Remove any you find in lines you edit. Explain in names, tests or `README.md` instead.
-- Never read or print `.dev.vars` or any secret.
-- Never deploy, delete, change secrets or push. The owner does those.
-- Test with made-up emails only, never real mail.
+- STRICTLY NO CODE COMMENTS: Do not write `//`, `/* */`, or JSDoc comments in any `.js` or `.ts` file. Keep code self-explanatory via clear function and variable names.
+- Never read or print `.dev.vars`, `.env`, or any real secret.
+- Never deploy, delete cloud resources, modify cloud secrets, or `git push`.
+- Keep the web UI minimal: single-page settings, no top nav bar, no bloat.
+- Test with synthetic emails and mocked `fetch`/AI bindings only.
 
 ## Antigravity helper
 For architecture plans, code review, or a bug you have failed to fix twice, run:
