@@ -53,8 +53,8 @@ Anyone. General public.
 
 ## Phases
 ### 1. Fix what exists
-- [ ] Add tests and CI
-- [ ] Read replies from `response` or `choices[0].message.content`
+- [x] Add tests and CI
+- [x] Read replies from `response` or `choices[0].message.content`
 - [ ] Protect or remove the public `/test` route
 - [ ] Decode base64, quoted-printable and non-English subjects (`postal-mime` approved)
 - [ ] Optional forwarding to a verified address

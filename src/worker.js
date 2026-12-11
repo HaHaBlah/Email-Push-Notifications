@@ -224,7 +224,7 @@ async function invokeModel(env, model, prompt) {
     }
   }
 
-  const rawResponse = aiData?.response;
+  const rawResponse = aiData?.response ?? aiData?.choices?.[0]?.message?.content;
   if (!rawResponse) {
     throw new Error("Empty response from model");
   }

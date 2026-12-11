@@ -47,7 +47,7 @@ test("all models failing sends the failure alert", async () => {
   assert.match(pushes[0].title, /Triage Failed/);
 });
 
-test("reads chat-completions replies", { todo: "known bug: only .response is read" }, async () => {
+test("reads chat-completions replies", async () => {
   const reply = { choices: [{ message: { content: JSON.stringify(verdict(false)) } }] };
   await worker.email(email(), envWith(async () => reply));
   assert.equal(pushes.length, 0);
