@@ -35,7 +35,21 @@ test("/test/ai runs in dry-run mode", async () => {
 });
 
 test("/test/notify/pushover dispatches real request", async () => {
-  const env = { ADMIN_TOKEN: "t", PUSHOVER_APP_TOKEN: "a", PUSHOVER_USER_KEY: "u" };
+  const env = {
+    ADMIN_TOKEN: "t",
+    SETTINGS_KV: {
+      get: async (key, _type) => {
+        if (key === "settings") {
+          return {
+            notificationTargets: [
+              { type: "pushover", token: "app", user: "user" }
+            ]
+          };
+        }
+        return null;
+      }
+    }
+  };
   const req = new Request("https://ex.com/test/notify/pushover?token=t");
   const resp = await worker.fetch(req, env);
   assert.equal(resp.status, 200);

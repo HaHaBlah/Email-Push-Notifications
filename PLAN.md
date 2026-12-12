@@ -52,6 +52,6 @@ General public (1-click deploy, zero custom domain required by default) and tech
 - [x] Add unit tests for every notifier adapter, multi-target/duplicate dispatch, and provider fallback.
 
 ### Phase 3: Minimal Settings UI & One-Click Deploy
-- [ ] Configure KV binding (`SETTINGS_KV`) in `wrangler.jsonc` for auto-provisioning on Deploy button click.
-- [ ] Serve a clean, single-page HTML UI at `/settings` (no nav bar) to edit rules/prompt, AI model/provider, and notification targets, with inline test buttons for each pipeline step and each notifier.
-- [ ] Update `README.md` with the Deploy to Cloudflare button, zero-domain setup (CloudMailin / Resend Inbound), custom-domain setup, and pipeline verification steps.
+- [x] Configure KV binding (`SETTINGS_KV`) in `wrangler.jsonc` for auto-provisioning on Deploy button click.
+- [x] Serve a clean, single-page HTML UI at `/settings` (no nav bar) to edit rules/prompt, AI model/provider, and notification targets, with inline test buttons for each pipeline step and each notifier.
+- [x] Update `README.md` with the Deploy to Cloudflare button, zero-domain setup (CloudMailin / Resend Inbound), custom-domain setup, and pipeline verification steps.

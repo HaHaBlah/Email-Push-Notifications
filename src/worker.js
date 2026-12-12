@@ -2,18 +2,25 @@ import { getOrInitToken } from "./core/config.js";
 import { parseEmail } from "./core/parse-email.js";
 import { runTriage } from "./core/triage.js";
 import { invokeModel } from "./providers/cloudflare.js";
-import { sendPushover } from "./notifiers/pushover.js";
+import { getSettings, saveSettings, dispatchNotifications, getNotificationTargets } from "./core/settings.js";
 
-export { parseEmail, getOrInitToken, runTriage, invokeModel };
+export { parseEmail, getOrInitToken, runTriage, invokeModel, getSettings, saveSettings, dispatchNotifications, getNotificationTargets };
 
 export async function sendPushoverAlert(env, payload) {
-  const target = {
-    token: env.PUSHOVER_APP_TOKEN,
-    user: env.PUSHOVER_USER_KEY
-  };
-  if (!target.token) throw new Error("PUSHOVER_APP_TOKEN is not configured");
-  if (!target.user) throw new Error("PUSHOVER_USER_KEY is not configured");
-  return sendPushover(target, payload);
+  const targets = await getNotificationTargets(env);
+  if (!targets || targets.length === 0) {
+    console.log("No Pushover target configured");
+    return;
+  }
+
+  const { sendPushover } = await import("./notifiers/index.js");
+  const pushoverTarget = targets.find(t => t.type === "pushover");
+  if (!pushoverTarget) {
+    console.log("No Pushover target configured");
+    return;
+  }
+
+  return sendPushover(pushoverTarget, payload);
 }
 
 export default {
@@ -23,8 +30,33 @@ export default {
 
     if (url.pathname === "/settings") {
       const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (!adminToken || token !== adminToken) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+
+      try {
+        const html = await import("./ui/settings.html").then(m => m.default);
+        return new Response(html, { headers: { "Content-Type": "text/html" } });
+      } catch {
+        return new Response("Settings UI not found", { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/settings" && request.method === "GET") {
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
       if (!adminToken || token !== adminToken) return new Response("Unauthorized", { status: 401 });
-      return new Response("Settings UI placeholder", { headers: { "Content-Type": "text/plain" } });
+
+      const settings = await getSettings(env);
+      return new Response(JSON.stringify(settings), { headers: { "Content-Type": "application/json" } });
+    }
+
+    if (url.pathname === "/settings" && request.method === "POST") {
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (!adminToken || token !== adminToken) return new Response("Unauthorized", { status: 401 });
+
+      const body = await request.json();
+      await saveSettings(env, body);
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
     }
 
     if (url.pathname === "/test/inbound") {
@@ -43,7 +75,7 @@ export default {
           payload = { sender: json.sender || "Unknown Sender", subject: json.subject || "(No Subject)", body: json.body || json.text || "" };
         }
       }
-      const result = await runTriage(payload.sender, payload.subject, payload.body, env, { invokeModel, dispatchNotifications: sendPushoverAlert });
+      const result = await runTriage(payload.sender, payload.subject, payload.body, env, { invokeModel, dispatchNotifications });
       return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
     }
 
@@ -63,8 +95,8 @@ export default {
         try {
           await sendPushoverAlert(env, { title: "Test Notification", message: "This is a test notification from email triage.", sound: "pushover", priority: 0 });
           return new Response(JSON.stringify({ targetId, status: "sent", message: "Test notification sent successfully" }), { headers: { "Content-Type": "application/json" } });
-        } catch (err) {
-          return new Response(JSON.stringify({ targetId, status: "error", message: err.message }), { status: 502, headers: { "Content-Type": "application/json" } });
+        } catch (_err) {
+          return new Response(JSON.stringify({ targetId, status: "error", message: _err.message }), { status: 502, headers: { "Content-Type": "application/json" } });
         }
       }
       return new Response(JSON.stringify({ targetId, status: "error", message: `Unsupported target: ${targetId}` }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -97,21 +129,21 @@ export default {
       }
 
       try {
-        await runTriage(sender, subject, bodyText, env, { invokeModel, dispatchNotifications: sendPushoverAlert });
+        await runTriage(sender, subject, bodyText, env, { invokeModel, dispatchNotifications });
         return new Response("Email processed", { status: 200 });
-      } catch (err) {
-        console.error("Worker Execution Error:", err);
+      } catch (_err) {
+        console.error("Worker Execution Error:", _err);
         try {
           await sendPushoverAlert(env, {
             title: "⚠️ Email Triage Failed",
-            message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${err.message.slice(0, 150)}`,
+            message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${_err.message.slice(0, 150)}`,
             sound: "falling",
             priority: 0
           });
         } catch (pushErr) {
           console.error("Failed to send failure alert to Pushover:", pushErr);
         }
-        return new Response(JSON.stringify({ error: "Email processing failed", details: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify({ error: "Email processing failed", details: _err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
       }
     }
 
@@ -125,9 +157,9 @@ export default {
       const sender = parsed.from || "Unknown Sender";
       const subject = parsed.subject || "(No Subject)";
       const bodyText = parsed.body || "";
-      await runTriage(sender, subject, bodyText, env, { invokeModel, dispatchNotifications: sendPushoverAlert });
-    } catch (err) {
-      console.error("Worker Execution Error:", err);
+      await runTriage(sender, subject, bodyText, env, { invokeModel, dispatchNotifications });
+    } catch (_err) {
+      console.error("Worker Execution Error:", _err);
       try {
         const rawEmail = await new Response(message.raw).text();
         const parsed = await parseEmail(rawEmail);
@@ -135,7 +167,7 @@ export default {
         const subject = parsed.subject || "(No Subject)";
         await sendPushoverAlert(env, {
           title: "⚠️ Email Triage Failed",
-          message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${err.message.slice(0, 150)}`,
+          message: `Failed to triage email from ${sender} ("${subject.slice(0, 40)}").\nError: ${_err.message.slice(0, 150)}`,
           sound: "falling",
           priority: 0
         });
@@ -143,7 +175,7 @@ export default {
         console.error("Failed to send failure alert to Pushover:", pushErr);
       }
       //Re-throw to ensure the error is visible in wrangler dev logs
-      throw err;
+      throw _err;
     }
   }
 };
