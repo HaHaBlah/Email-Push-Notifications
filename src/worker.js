@@ -3,6 +3,7 @@ import { parseEmail } from "./core/parse-email.js";
 import { runTriage } from "./core/triage.js";
 import { invokeModel } from "./providers/cloudflare.js";
 import { getSettings, saveSettings, dispatchNotifications, getNotificationTargets } from "./core/settings.js";
+import { settingsHtml } from "./ui/settingsHtml.js";
 
 export { parseEmail, getOrInitToken, runTriage, invokeModel, getSettings, saveSettings, dispatchNotifications, getNotificationTargets };
 
@@ -34,29 +35,26 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       }
 
-      try {
-        const html = await import("./ui/settings.html").then(m => m.default);
-        return new Response(html, { headers: { "Content-Type": "text/html" } });
-      } catch {
-        return new Response("Settings UI not found", { status: 500 });
+      /*
+       * Serve HTML for browser requests (no Accept: application/json)
+       * Serve JSON for API requests (with Accept: application/json)
+       */
+      if (request.method === "GET" && !request.headers.get("Accept")?.includes("application/json")) {
+        return new Response(settingsHtml, { headers: { "Content-Type": "text/html" } });
       }
-    }
 
-    if (url.pathname === "/settings" && request.method === "GET") {
-      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
-      if (!adminToken || token !== adminToken) return new Response("Unauthorized", { status: 401 });
+      if (request.method === "GET") {
+        const settings = await getSettings(env);
+        return new Response(JSON.stringify(settings), { headers: { "Content-Type": "application/json" } });
+      }
 
-      const settings = await getSettings(env);
-      return new Response(JSON.stringify(settings), { headers: { "Content-Type": "application/json" } });
-    }
+      if (request.method === "POST") {
+        const body = await request.json();
+        await saveSettings(env, body);
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
 
-    if (url.pathname === "/settings" && request.method === "POST") {
-      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
-      if (!adminToken || token !== adminToken) return new Response("Unauthorized", { status: 401 });
-
-      const body = await request.json();
-      await saveSettings(env, body);
-      return new Response(JSON.stringify({ success: true }), { status: 200 });
+      return new Response("Method not allowed", { status: 405 });
     }
 
     if (url.pathname === "/test/inbound") {
@@ -91,15 +89,50 @@ export default {
       const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
       if (!adminToken || token !== adminToken) return new Response("Unauthorized", { status: 401 });
       const targetId = url.pathname.split("/").pop();
-      if (targetId === "pushover") {
-        try {
-          await sendPushoverAlert(env, { title: "Test Notification", message: "This is a test notification from email triage.", sound: "pushover", priority: 0 });
-          return new Response(JSON.stringify({ targetId, status: "sent", message: "Test notification sent successfully" }), { headers: { "Content-Type": "application/json" } });
-        } catch (_err) {
-          return new Response(JSON.stringify({ targetId, status: "error", message: _err.message }), { status: 502, headers: { "Content-Type": "application/json" } });
-        }
+      const targets = await getNotificationTargets(env);
+      const target = targets.find(t => t.id === targetId);
+      if (!target) {
+        return new Response(JSON.stringify({ targetId, status: "error", message: `Target not found: ${targetId}` }), { status: 404, headers: { "Content-Type": "application/json" } });
       }
-      return new Response(JSON.stringify({ targetId, status: "error", message: `Unsupported target: ${targetId}` }), { status: 400, headers: { "Content-Type": "application/json" } });
+      try {
+        const { sendNtfy, sendPushover, sendTelegram, sendBark, sendGotify, sendPushbullet, sendDiscord, sendSlack, sendWebhook } = await import("./notifiers/index.js");
+        const { type, ...config } = target;
+        let result;
+        switch (type) {
+          case "ntfy":
+            result = await sendNtfy(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: "default" });
+            break;
+          case "pushover":
+            result = await sendPushover(config, { title: "Test Notification", message: "This is a test notification from email triage.", sound: "pushover", priority: 0 });
+            break;
+          case "telegram":
+            result = await sendTelegram(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: 0 });
+            break;
+          case "bark":
+            result = await sendBark(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: "active" });
+            break;
+          case "gotify":
+            result = await sendGotify(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: 5 });
+            break;
+          case "pushbullet":
+            result = await sendPushbullet(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: "normal" });
+            break;
+          case "discord":
+            result = await sendDiscord(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: 1 });
+            break;
+          case "slack":
+            result = await sendSlack(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: 0 });
+            break;
+          case "webhook":
+            result = await sendWebhook(config, { title: "Test Notification", message: "This is a test notification from email triage.", priority: 0 });
+            break;
+          default:
+            throw new Error(`Unknown notification type: ${type}`);
+        }
+        return new Response(JSON.stringify({ targetId, status: "sent", message: "Test notification sent successfully", result }), { headers: { "Content-Type": "application/json" } });
+      } catch (_err) {
+        return new Response(JSON.stringify({ targetId, status: "error", message: _err.message }), { status: 502, headers: { "Content-Type": "application/json" } });
+      }
     }
 
     if (url.pathname === "/inbound/email") {

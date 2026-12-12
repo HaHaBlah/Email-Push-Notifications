@@ -126,11 +126,17 @@
   </div>
 
   <script>
-    const settingsApi = async (path, options = {}) => {
+    const settingsApi = async (path = '', options = {}) => {
       const token = document.getElementById('adminToken').value;
       const url = new URL('/settings' + path, window.location.origin);
       if (token) url.searchParams.set('token', token);
-      const res = await fetch(url.toString(), { ...options, headers: { 'Content-Type': 'application/json' } });
+      const res = await fetch(url.toString(), {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        }
+      });
       return res.ok ? res.json() : { error: await res.text() };
     };
 
@@ -169,7 +175,7 @@
     };
 
     document.getElementById('updatePrompt').onclick = async () => {
-      const res = await settingsApi('/save', {
+      const res = await settingsApi('', {
         method: 'POST',
         body: JSON.stringify({ urgencyPrompt: document.getElementById('urgencyPrompt').value })
       });
@@ -193,7 +199,7 @@
           topic: t.dataset.topic
         };
       }).filter(t => t.type);
-      const res = await settingsApi('/save', {
+      const res = await settingsApi('', {
         method: 'POST',
         body: JSON.stringify({
           aiProvider: document.getElementById('aiProvider').value,
@@ -305,9 +311,9 @@
         `;
         div.querySelector('.removeTarget').onclick = () => div.remove();
         div.querySelector('.testTarget').onclick = async () => {
-          const res = await fetch('/test/notify/' + t.type + '?token=' + document.getElementById('adminToken').value, { method: 'POST' });
+          const res = await fetch('/test/notify/' + t.id + '?token=' + document.getElementById('adminToken').value, { method: 'POST' });
           const json = await res.json();
-          showResult('notificationTests', `${t.type}: ${json.status} - ${json.message || json.error}`, res.ok);
+          showResult('notificationTests', `${t.id}: ${json.status} - ${json.message || json.error}`, res.ok);
         };
         document.getElementById('targetsContainer').appendChild(div);
       });
