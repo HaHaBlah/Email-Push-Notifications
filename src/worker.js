@@ -7,7 +7,13 @@ import { sendPushover } from "./notifiers/pushover.js";
 export { parseEmail, getOrInitToken, runTriage, invokeModel };
 
 export async function sendPushoverAlert(env, payload) {
-  return sendPushover(env, payload);
+  const target = {
+    token: env.PUSHOVER_APP_TOKEN,
+    user: env.PUSHOVER_USER_KEY
+  };
+  if (!target.token) throw new Error("PUSHOVER_APP_TOKEN is not configured");
+  if (!target.user) throw new Error("PUSHOVER_USER_KEY is not configured");
+  return sendPushover(target, payload);
 }
 
 export default {
@@ -105,7 +111,7 @@ export default {
         } catch (pushErr) {
           console.error("Failed to send failure alert to Pushover:", pushErr);
         }
-        return new Response("Email processing failed", { status: 500 });
+        return new Response(JSON.stringify({ error: "Email processing failed", details: err.message }), { status: 500, headers: { "Content-Type": "application/json" } });
       }
     }
 
@@ -136,6 +142,8 @@ export default {
       } catch (pushErr) {
         console.error("Failed to send failure alert to Pushover:", pushErr);
       }
+      //Re-throw to ensure the error is visible in wrangler dev logs
+      throw err;
     }
   }
 };
