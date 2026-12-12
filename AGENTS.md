@@ -22,8 +22,3 @@ AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated agains
 - Never deploy, delete cloud resources, modify cloud secrets, or `git push`.
 - Keep the web UI minimal: single-page settings, no top nav bar, no bloat.
 - Test with synthetic emails and mocked `fetch`/AI bindings only.
-
-## Antigravity helper
-For architecture plans, code review, or a bug you have failed to fix twice, run:
-`agy --mode plan -p "<task, relevant file paths, error output>"`
-Treat the answer as advice. Never add `--dangerously-skip-permissions`.

@@ -32,7 +32,10 @@ const DEFAULT_MODELS = [
   "@cf/meta/llama-3.1-8b-instruct"
 ];
 
-const generateToken = () => crypto.randomUUID ? crypto.randomUUID() : "token_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+const generateToken = () =>
+  crypto.randomUUID
+    ? crypto.randomUUID()
+    : "token_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
 
 export default {
   async fetch(request, env, ctx) {
@@ -41,46 +44,85 @@ export default {
 
     if (url.pathname === "/settings") {
       const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
-      if (token !== adminToken) {
+      if (!adminToken || token !== adminToken) {
         return new Response("Unauthorized", { status: 401 });
       }
       return new Response("Settings UI placeholder", { headers: { "Content-Type": "text/plain" } });
     }
 
     if (url.pathname === "/test/inbound") {
-      let body;
-      if (request.method === "GET") {
-        body = { sender: "Test Sender", subject: "Test Subject", body: "This is a test email body for simulating urgent notifications." };
-      } else {
-        body = await request.json();
+      const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
+      if (!adminToken || token !== adminToken) {
+        return new Response("Unauthorized", { status: 401 });
       }
-      const result = await runTriage(body.sender, body.subject, body.body, env);
+
+      let payload;
+      if (request.method === "GET") {
+        payload = { sender: "Test Sender", subject: "Test Subject", body: "This is a test email body for simulating urgent notifications." };
+      } else {
+        const bodyText = await request.text();
+        const json = bodyText ? JSON.parse(bodyText) : {};
+        if (json.email) {
+          payload = {
+            sender: json.email.from || "Unknown Sender",
+            subject: json.email.subject || "(No Subject)",
+            body: json.email.body || json.email.text || ""
+          };
+        } else {
+          payload = {
+            sender: json.sender || "Unknown Sender",
+            subject: json.subject || "(No Subject)",
+            body: json.body || json.text || ""
+          };
+        }
+      }
+      const result = await runTriage(payload.sender, payload.subject, payload.body, env);
       return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
     }
 
     if (url.pathname === "/test/ai") {
       const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
-      if (token !== adminToken) {
+      if (!adminToken || token !== adminToken) {
         return new Response("Unauthorized", { status: 401 });
       }
       const body = await request.json();
-      const result = await runTriage(body.sender, body.subject, body.body, env);
+      const result = await runTriage(body.sender, body.subject, body.body, env, { dryRun: true });
       return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
     }
 
     if (url.pathname.startsWith("/test/notify/")) {
       const adminToken = await getOrInitToken(env, "ADMIN_TOKEN");
-      if (token !== adminToken) {
+      if (!adminToken || token !== adminToken) {
         return new Response("Unauthorized", { status: 401 });
       }
       const targetId = url.pathname.split("/").pop();
-      const result = { targetId, status: "simulated", message: `Push notification to ${targetId} would be sent` };
-      return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+      if (targetId === "pushover") {
+        try {
+          await sendPushoverAlert(env, {
+            title: "Test Notification",
+            message: "This is a test notification from email triage.",
+            sound: "pushover",
+            priority: 0
+          });
+          return new Response(JSON.stringify({ targetId, status: "sent", message: "Test notification sent successfully" }), {
+            headers: { "Content-Type": "application/json" }
+          });
+        } catch (err) {
+          return new Response(JSON.stringify({ targetId, status: "error", message: err.message }), {
+            status: 502,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+      }
+      return new Response(JSON.stringify({ targetId, status: "error", message: `Unsupported target: ${targetId}` }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
     }
 
     if (url.pathname === "/inbound/email") {
       const ingestToken = await getOrInitToken(env, "INGEST_TOKEN");
-      if (token !== ingestToken) {
+      if (!ingestToken || token !== ingestToken) {
         return new Response("Unauthorized", { status: 401 });
       }
 
@@ -163,18 +205,18 @@ export default {
   }
 };
 
-async function parseEmail(rawEmail) {
+export async function parseEmail(rawEmail) {
   try {
     const parsed = await PostalMime.parse(rawEmail);
     const from = parsed.from ? (parsed.from.name ? `${parsed.from.name} <${parsed.from.address}>` : parsed.from.address) : "";
     const subject = parsed.subject || "";
-    let body = parsed.text || parsed.html || "";
+    let body = parsed.text || "";
 
-    if (parsed.html && !body) {
+    if (!body && parsed.html) {
       body = parsed.html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     }
 
-    body = body.slice(0, 2000);
+    body = body.trim().slice(0, 2000);
 
     return { from, subject, body };
   } catch (parseErr) {
@@ -193,7 +235,7 @@ async function parseEmail(rawEmail) {
       .slice(0, 2000);
 
     const subjectMatch = rawEmail.match(/Subject:([^\r\n]*)/i);
-    const subject = subjectMatch ? subjectMatch[1].replace(/^=\?=\?/, "").replace(/=\?=\?/, "") : "(No Subject)";
+    const subject = subjectMatch ? subjectMatch[1].replace(/^=\?=\?/, "").replace(/=\?=\?/, "").trim() : "(No Subject)";
     const fromMatch = rawEmail.match(/From:([^\r\n]*)/i);
     const from = fromMatch ? fromMatch[1].replace(/<([^>]*)>/, "$1").trim() : "Unknown Sender";
 
@@ -201,18 +243,23 @@ async function parseEmail(rawEmail) {
   }
 }
 
-async function getOrInitToken(env, key) {
-  if (env.KV) {
-    const existing = await env.KV.get(key);
-    if (existing) return existing;
+export async function getOrInitToken(env, key) {
+  if (env[key]) {
+    return env[key];
+  }
+  if (env.SETTINGS_KV) {
+    const existing = await env.SETTINGS_KV.get(key);
+    if (existing) {
+      return existing;
+    }
     const newToken = generateToken();
-    await env.KV.put(key, newToken);
+    await env.SETTINGS_KV.put(key, newToken);
     return newToken;
   }
-  return env[key] || generateToken();
+  return null;
 }
 
-function getConfiguredModels(env) {
+export function getConfiguredModels(env) {
   if (!env.AI_MODELS || typeof env.AI_MODELS !== "string") {
     return DEFAULT_MODELS;
   }
@@ -225,7 +272,7 @@ function getConfiguredModels(env) {
   return parsed.length > 0 ? parsed : DEFAULT_MODELS;
 }
 
-async function runTriage(sender, subject, body, env) {
+export async function runTriage(sender, subject, body, env, { dryRun = false } = {}) {
   const prompt = `You are an executive priority triage assistant. Evaluate this incoming email to determine if the user needs an immediate mobile push notification.
 
 INCOMING EMAIL:
@@ -284,7 +331,7 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
     throw new Error(`All Workers AI models failed. Details: ${errors.join(" | ")}`);
   }
 
-  if (triage.is_urgent) {
+  if (triage.is_urgent && !dryRun) {
     await sendPushoverAlert(env, {
       title: `${subject.slice(0, 50)}`,
       message: `${triage.summary}\n\nReason: ${triage.reason}`,
@@ -299,7 +346,7 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
   };
 }
 
-async function invokeModel(env, model, prompt) {
+export async function invokeModel(env, model, prompt) {
   const gatewayOptions = { gateway: { id: env.AI_GATEWAY_ID || "email-triage" } };
   let aiData;
 
@@ -352,7 +399,7 @@ async function invokeModel(env, model, prompt) {
     : rawResponse;
 }
 
-async function sendPushoverAlert(env, { title, message, sound, priority }) {
+export async function sendPushoverAlert(env, { title, message, sound, priority }) {
   const pushResponse = await fetch("https://api.pushover.net/1/messages.json", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
