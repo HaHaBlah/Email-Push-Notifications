@@ -46,10 +46,10 @@ General public (1-click deploy, zero custom domain required by default) and tech
 - [x] Expand `test/worker.test.js` to cover all Phase 1 behavior and pass `npm test`.
 
 ### Phase 2: Modular Core, Notifiers & Providers
-- [ ] Extract platform-agnostic `src/core/` (`triage.js`, `parse-email.js`, `config.js`) with zero Cloudflare-specific globals.
-- [ ] Implement `src/notifiers/` registry supporting `ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, and generic `webhook`, dispatching to all enabled targets via `Promise.allSettled`.
-- [ ] Implement `src/providers/` supporting Workers AI chat/JSON, `@cf/cloudflare/clef`, and OpenAI-compatible endpoints.
-- [ ] Add unit tests for every notifier adapter, multi-target/duplicate dispatch, and provider fallback.
+- [x] Extract platform-agnostic `src/core/` (`triage.js`, `parse-email.js`, `config.js`) with zero Cloudflare-specific globals.
+- [x] Implement `src/notifiers/` registry supporting `ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, and generic `webhook`, dispatching to all enabled targets via `Promise.allSettled`.
+- [x] Implement `src/providers/` supporting Workers AI chat/JSON, `@cf/cloudflare/clef`, and OpenAI-compatible endpoints.
+- [x] Add unit tests for every notifier adapter, multi-target/duplicate dispatch, and provider fallback.
 
 ### Phase 3: Minimal Settings UI & One-Click Deploy
 - [ ] Configure KV binding (`SETTINGS_KV`) in `wrangler.jsonc` for auto-provisioning on Deploy button click.
