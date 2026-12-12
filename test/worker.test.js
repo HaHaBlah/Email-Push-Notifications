@@ -76,7 +76,7 @@ test("triage does not notify on non-urgent email", async () => {
 
 test("model fallback tries all models until one succeeds", async () => {
   let callCount = 0;
-  const run = async (env, model, prompt) => {
+  const run = async (_env, _model, _prompt) => {
     callCount++;
     if (callCount === 1) throw new Error("Model 1 failed");
     return { response: verdict(true) };

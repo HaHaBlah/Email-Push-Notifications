@@ -2,7 +2,7 @@ import PostalMime from "postal-mime";
 
 function decodeMimeHeader(header) {
   if (!header) return header;
-  const decoded = header.replace(/=\?([^?]+)\?q\?([^\?]+)\?=/gi, (_, charset, encoded) => {
+  const decoded = header.replace(/=\?([^?]+)\?q\?([^?]+)\?=/gi, (_, charset, encoded) => {
     return encoded.replace(/_/g, " ").replace(/=([a-fA-F0-9]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
   });
   return decoded;
@@ -39,7 +39,7 @@ export async function parseEmail(rawEmail) {
     }
 
     return { from, subject, body: body.trim().slice(0, 2000) };
-  } catch (parseErr) {
+  } catch {
     const headerEndIndex = rawEmail.indexOf("\r\n\r\n");
     let body = headerEndIndex !== -1 ? rawEmail.slice(headerEndIndex + 4) : "";
 

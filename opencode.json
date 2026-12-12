@@ -34,7 +34,9 @@
       "wrangler delete*": "deny",
       "npx wrangler secret*": "deny",
       "wrangler secret*": "deny",
-      "git push*": "deny"
+      "git push*": "deny",
+      "npm run lint*": "allow",
+      "npm run check*": "allow"
     }
   }
 }

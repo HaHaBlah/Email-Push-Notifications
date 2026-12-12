@@ -1,4 +1,4 @@
-export async function sendSlack(target, { title, message, priority }) {
+export async function sendSlack(target, { title, message, priority: _priority }) {
   const url = target.webhookUrl;
   if (!url) throw new Error("slack: webhookUrl is required");
 

@@ -11,7 +11,7 @@ export async function sendPushoverAlert(env, payload) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env, _ctx) {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
 
@@ -112,7 +112,7 @@ export default {
     return new Response("Email triage worker is active.", { headers: { "Content-Type": "text/plain" } });
   },
 
-  async email(message, env, ctx) {
+  async email(message, env, _ctx) {
     try {
       const rawEmail = await new Response(message.raw).text();
       const parsed = await parseEmail(rawEmail);

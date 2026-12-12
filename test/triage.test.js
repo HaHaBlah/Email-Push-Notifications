@@ -80,7 +80,7 @@ test("runTriage handles missing optional fields with defaults", async () => {
 
 test("runTriage uses configured models from env", async () => {
   let usedModel = null;
-  const run = async (env, model, prompt) => {
+  const run = async (env, model, _prompt) => {
     usedModel = model;
     return verdict(true);
   };

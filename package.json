@@ -10,9 +10,13 @@
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
     "secrets": "echo 'Run: npx wrangler secret put PUSHOVER_APP_TOKEN && npx wrangler secret put PUSHOVER_USER_KEY'",
-    "typecheck": "wrangler types && tsc --noEmit"
+    "typecheck": "wrangler types && tsc --noEmit",
+    "lint": "eslint .",
+    "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
     "typescript": "^5.6.0",
     "wrangler": "^4.0.0"
   },

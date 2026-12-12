@@ -1,16 +1,10 @@
-import { TRIAGE_SCHEMA, getConfiguredModels } from "./config.js";
+import { getConfiguredModels } from "./config.js";
 
 const isValidTriage = (obj) => obj !== null && obj !== undefined && typeof obj.is_urgent === "boolean" && typeof obj.account_type === "string" && typeof obj.reason === "string" && typeof obj.summary === "string";
 
 const validAccountTypes = new Set(["PERSONAL", "WORK", "AUTOMATED", "OTHER"]);
 
-const validateAndNormalizeTriage = (obj) => {
-  if (!isValidTriage(obj)) throw new Error(`Output violated schema: ${JSON.stringify(obj)}`);
-  if (!validAccountTypes.has(obj.account_type)) throw new Error(`Invalid account_type: ${obj.account_type}`);
-  return obj;
-};
-
-export async function runTriage(sender, subject, body, env, { dryRun = false, invokeModel, dispatchNotifications } = {}) {
+export async function runTriage(sender, subject, body, env, { dryRun = false, invokeModel, dispatchNotifications } = { invokeModel: undefined, dispatchNotifications: undefined }) {
   const prompt = `You are an executive priority triage assistant. Evaluate this incoming email to determine if the user needs an immediate mobile push notification.
 
 INCOMING EMAIL:
