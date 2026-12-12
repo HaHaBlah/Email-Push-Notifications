@@ -22,3 +22,4 @@ AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated agains
 - Never deploy, delete cloud resources, modify cloud secrets, or `git push`.
 - Keep the web UI minimal: single-page settings, no top nav bar, no bloat.
 - Test with synthetic emails and mocked `fetch`/AI bindings only.
+- Keep files modular and focused on a single responsibility (aim for ~150–250 lines as a guideline, not a hard cap—do not awkwardly split cohesive files like HTML templates or test suites just to hit a line count). Split source code by domain (`src/core/`, `src/notifiers/`, `src/providers/`, `src/ui/`, `src/routes/`) and split unit tests by module (`test/parse-email.test.js`, `test/triage.test.js`, `test/notifiers.test.js`, `test/providers.test.js`, `test/worker.test.js`) so diffs and token usage stay small.

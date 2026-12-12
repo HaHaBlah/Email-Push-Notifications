@@ -24,10 +24,7 @@ test("/test/inbound rejects unauthenticated", async () => {
 });
 
 test("/test/ai runs in dry-run mode", async () => {
-  let dryRunUsed = false;
-  const run = async () => {
-    return { response: verdict(true) };
-  };
+  const run = async () => ({ response: verdict(true) });
   const env = { ...envWith(run), ADMIN_TOKEN: "t" };
   const req = new Request("https://ex.com/test/ai?token=t", {
     method: "POST",
@@ -57,4 +54,49 @@ test("parseEmail extracts from simple MIME", async () => {
   assert.equal(parsed.from, "sender@test.com");
   assert.equal(parsed.subject, "Test Subject");
   assert.equal(parsed.body, "Hello world");
+});
+
+test("triage sends notification on urgent email", async () => {
+  const run = async () => ({ response: verdict(true) });
+  let dispatched = false;
+  const dispatchNotifications = () => { dispatched = true; return Promise.resolve(); };
+  const env = envWith(run);
+  await runTriage("sender@test.com", "subject", "body", env, { invokeModel: run, dispatchNotifications });
+  assert.equal(dispatched, true);
+});
+
+test("triage does not notify on non-urgent email", async () => {
+  const run = async () => ({ response: verdict(false) });
+  let dispatched = false;
+  const dispatchNotifications = () => { dispatched = true; return Promise.resolve(); };
+  const env = envWith(run);
+  await runTriage("sender@test.com", "subject", "body", env, { invokeModel: run, dispatchNotifications });
+  assert.equal(dispatched, false);
+});
+
+test("model fallback tries all models until one succeeds", async () => {
+  let callCount = 0;
+  const run = async (env, model, prompt) => {
+    callCount++;
+    if (callCount === 1) throw new Error("Model 1 failed");
+    return { response: verdict(true) };
+  };
+  const env = { AI_MODELS: "model1,model2", AI: { run } };
+  const result = await runTriage("s@test.com", "s", "b", env, { invokeModel: run });
+  assert.equal(callCount, 2);
+  assert.equal(result._meta.model, "model2");
+});
+
+test("all models failing triggers error", async () => {
+  let callCount = 0;
+  const run = async () => {
+    callCount++;
+    throw new Error("Model failed");
+  };
+  const env = { AI_MODELS: "m1,m2,m3", AI: { run } };
+  await assert.rejects(
+    async () => await runTriage("s@test.com", "s", "b", env, { invokeModel: run }),
+    /All models failed/
+  );
+  assert.equal(callCount, 3);
 });
