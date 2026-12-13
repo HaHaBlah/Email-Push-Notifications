@@ -12,7 +12,7 @@ AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated agains
 
 ## Quick Deploy
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/yourusername/outlook-email-pushover)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HaHaBlah/Email-Push-Notifications)
 
 ## Setup
 
