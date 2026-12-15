@@ -1,3 +1,20 @@
+import { resolveStore } from "./store.js";
+import { normalizeRuleList } from "./rules.js";
+
+export const DEFAULT_RULES = {
+  alwaysUrgentSenders: [],
+  neverUrgentSenders: [],
+  urgentKeywords: [],
+  ignoreKeywords: [],
+  quietHours: {
+    enabled: false,
+    start: "22:00",
+    end: "07:00",
+    timezoneOffsetMinutes: 0,
+    allowPriorityRules: true
+  }
+};
+
 export const DEFAULT_SETTINGS = {
   urgencyPrompt: `You are an executive priority triage assistant. Evaluate this incoming email to determine if the user needs an immediate mobile push notification.
 
@@ -29,84 +46,159 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
   aiProvider: "cloudflare",
   aiModels: "cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct",
   aiGatewayId: "email-triage",
+  aiBaseUrl: "",
+  aiApiKey: "",
+  aiTemperature: 0.1,
+  sensitivity: "balanced",
+  maxBodyLength: 2000,
+  notifyOnError: true,
+  includeReason: true,
+  includeAccountType: true,
+  defaultPriority: 1,
+  defaultSound: "siren",
+  rules: DEFAULT_RULES,
   notificationTargets: []
 };
 
-export const getSettings = async (env) => {
-  if (!env.SETTINGS_KV) return { ...DEFAULT_SETTINGS };
+function mergeRules(storedRules = {}) {
+  const quiet = storedRules?.quietHours || {};
+  return {
+    alwaysUrgentSenders: normalizeRuleList(storedRules?.alwaysUrgentSenders),
+    neverUrgentSenders: normalizeRuleList(storedRules?.neverUrgentSenders),
+    urgentKeywords: normalizeRuleList(storedRules?.urgentKeywords),
+    ignoreKeywords: normalizeRuleList(storedRules?.ignoreKeywords),
+    quietHours: {
+      ...DEFAULT_RULES.quietHours,
+      ...quiet,
+      enabled: Boolean(quiet.enabled),
+      timezoneOffsetMinutes: Number.isFinite(Number(quiet.timezoneOffsetMinutes)) ? Number(quiet.timezoneOffsetMinutes) : 0,
+      allowPriorityRules: quiet.allowPriorityRules !== false
+    }
+  };
+}
 
-  const stored = await env.SETTINGS_KV.get("settings", "json");
-  if (!stored) return { ...DEFAULT_SETTINGS };
+export async function getSettings(env) {
+  const store = resolveStore(env);
+  const envModels = typeof env?.AI_MODELS === "string" && env.AI_MODELS.trim() ? env.AI_MODELS.trim() : null;
+  const envGateway = typeof env?.AI_GATEWAY_ID === "string" && env.AI_GATEWAY_ID.trim() ? env.AI_GATEWAY_ID.trim() : null;
+
+  if (!store) {
+    return {
+      ...DEFAULT_SETTINGS,
+      aiModels: envModels || DEFAULT_SETTINGS.aiModels,
+      aiGatewayId: envGateway || DEFAULT_SETTINGS.aiGatewayId,
+      rules: mergeRules()
+    };
+  }
+
+  const stored = await store.getJson("settings");
+  if (!stored) {
+    return {
+      ...DEFAULT_SETTINGS,
+      aiModels: envModels || DEFAULT_SETTINGS.aiModels,
+      aiGatewayId: envGateway || DEFAULT_SETTINGS.aiGatewayId,
+      rules: mergeRules()
+    };
+  }
 
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
-    aiModels: stored.aiModels || DEFAULT_SETTINGS.aiModels,
-    aiGatewayId: stored.aiGatewayId || DEFAULT_SETTINGS.aiGatewayId,
-    notificationTargets: stored.notificationTargets || []
+    aiProvider: stored.aiProvider || env?.AI_PROVIDER || DEFAULT_SETTINGS.aiProvider,
+    aiModels: stored.aiModels || envModels || DEFAULT_SETTINGS.aiModels,
+    aiGatewayId: stored.aiGatewayId !== undefined ? stored.aiGatewayId : (envGateway || DEFAULT_SETTINGS.aiGatewayId),
+    maxBodyLength: Number(stored.maxBodyLength) > 0 ? Number(stored.maxBodyLength) : DEFAULT_SETTINGS.maxBodyLength,
+    aiTemperature: Number.isFinite(Number(stored.aiTemperature)) ? Number(stored.aiTemperature) : DEFAULT_SETTINGS.aiTemperature,
+    defaultPriority: Number.isFinite(Number(stored.defaultPriority)) ? Number(stored.defaultPriority) : DEFAULT_SETTINGS.defaultPriority,
+    notifyOnError: stored.notifyOnError !== false,
+    includeReason: stored.includeReason !== false,
+    includeAccountType: stored.includeAccountType !== false,
+    rules: mergeRules(stored.rules),
+    notificationTargets: Array.isArray(stored.notificationTargets) ? stored.notificationTargets : []
   };
-};
+}
 
-export const saveSettings = async (env, settings) => {
-  if (!env.SETTINGS_KV) throw new Error("SETTINGS_KV binding not configured");
+export async function saveSettings(env, incoming) {
+  const store = resolveStore(env);
+  if (!store) throw new Error("SETTINGS_KV binding not configured");
 
-  const toSave = {
-    urgencyPrompt: settings.urgencyPrompt,
-    aiProvider: settings.aiProvider,
-    aiModels: settings.aiModels,
-    aiGatewayId: settings.aiGatewayId,
-    notificationTargets: settings.notificationTargets
+  const existing = await getSettings(env);
+  const merged = {
+    ...existing,
+    ...incoming,
+    rules: incoming.rules !== undefined ? mergeRules({ ...existing.rules, ...incoming.rules }) : existing.rules,
+    notificationTargets: incoming.notificationTargets !== undefined
+      ? (Array.isArray(incoming.notificationTargets) ? incoming.notificationTargets : existing.notificationTargets)
+      : existing.notificationTargets
   };
 
-  await env.SETTINGS_KV.put("settings", JSON.stringify(toSave));
-  return toSave;
-};
+  await store.putJson("settings", merged);
+  return merged;
+}
 
-export const getNotificationTargets = async (env) => {
+export async function resetSettings(env, { keepTargets = false } = {}) {
+  const store = resolveStore(env);
+  if (!store) throw new Error("SETTINGS_KV binding not configured");
+  const existing = await getSettings(env);
+  const next = {
+    ...DEFAULT_SETTINGS,
+    rules: mergeRules(),
+    notificationTargets: keepTargets ? existing.notificationTargets : []
+  };
+  await store.putJson("settings", next);
+  return next;
+}
+
+export async function getNotificationTargets(env) {
   const settings = await getSettings(env);
-  return settings.notificationTargets;
-};
+  if (settings.notificationTargets.length > 0) {
+    return settings.notificationTargets;
+  }
+  if (env?.PUSHOVER_APP_TOKEN && env?.PUSHOVER_USER_KEY) {
+    return [{ id: "env-pushover", type: "pushover", token: env.PUSHOVER_APP_TOKEN, user: env.PUSHOVER_USER_KEY, enabled: true }];
+  }
+  return [];
+}
 
-export const dispatchNotifications = async (env, payload) => {
+function shouldSendToTarget(target, payload) {
+  if (target.enabled === false) return false;
+  if (Array.isArray(target.accountTypes) && target.accountTypes.length > 0 && payload?.accountType) {
+    return target.accountTypes.includes(payload.accountType);
+  }
+  return true;
+}
+
+export async function dispatchNotifications(env, payload) {
   const targets = await getNotificationTargets(env);
   if (!targets || targets.length === 0) {
     console.log("No notification targets configured");
-    return;
+    return { total: 0, sent: 0, failed: 0, skipped: 0, results: [] };
   }
 
-  const { sendNtfy, sendPushover, sendTelegram, sendBark, sendGotify, sendPushbullet, sendDiscord, sendSlack, sendWebhook } = await import("../notifiers/index.js");
+  const { sendToTarget } = await import("../notifiers/index.js");
+  let skipped = 0;
+  const activeTargets = targets.filter((target) => {
+    const ok = shouldSendToTarget(target, payload);
+    if (!ok) skipped++;
+    return ok;
+  });
 
-  const results = await Promise.allSettled(
-    targets.map(async (target) => {
-      const { type, ...config } = target;
-      switch (type) {
-        case "ntfy":
-          return sendNtfy(config, payload);
-        case "pushover":
-          return sendPushover(config, payload);
-        case "telegram":
-          return sendTelegram(config, payload);
-        case "bark":
-          return sendBark(config, payload);
-        case "gotify":
-          return sendGotify(config, payload);
-        case "pushbullet":
-          return sendPushbullet(config, payload);
-        case "discord":
-          return sendDiscord(config, payload);
-        case "slack":
-          return sendSlack(config, payload);
-        case "webhook":
-          return sendWebhook(config, payload);
-        default:
-          throw new Error(`Unknown notification type: ${type}`);
-      }
-    })
+  const settled = await Promise.allSettled(
+    activeTargets.map((target) => sendToTarget(target, payload))
   );
 
-  results.forEach((result, i) => {
-    if (result.status === "rejected") {
-      console.error(`Notification target ${i} failed:`, result.reason);
+  let sent = 0;
+  let failed = 0;
+  const results = settled.map((result, i) => {
+    const target = activeTargets[i];
+    if (result.status === "fulfilled") {
+      sent++;
+      return { id: target.id || String(i), type: target.type, status: "sent" };
     }
+    failed++;
+    console.error(`Notification target ${i} failed:`, result.reason);
+    return { id: target.id || String(i), type: target.type, status: "failed", error: result.reason?.message || String(result.reason) };
   });
-};
+
+  return { total: targets.length, sent, failed, skipped, results };
+}

@@ -41,6 +41,8 @@ export default [
         decodeURIComponent: "readonly",
         btoa: "readonly",
         atob: "readonly",
+        structuredClone: "readonly",
+        Buffer: "readonly",
         setTimeout: "readonly",
         clearTimeout: "readonly",
         setInterval: "readonly",

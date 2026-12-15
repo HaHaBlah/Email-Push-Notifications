@@ -1,80 +1,167 @@
-import { getConfiguredModels } from "./config.js";
+import { getConfiguredModels, VALID_ACCOUNT_TYPES } from "./config.js";
+import { getSettings } from "./settings.js";
+import { evaluatePreRules, shouldSuppressForQuietHours } from "./rules.js";
 
-const isValidTriage = (obj) => obj !== null && obj !== undefined && typeof obj.is_urgent === "boolean" && typeof obj.account_type === "string" && typeof obj.reason === "string" && typeof obj.summary === "string";
+const isValidTriage = (obj) => (
+  obj !== null &&
+  obj !== undefined &&
+  typeof obj.is_urgent === "boolean" &&
+  typeof obj.account_type === "string" &&
+  typeof obj.reason === "string" &&
+  typeof obj.summary === "string"
+);
 
-const validAccountTypes = new Set(["PERSONAL", "WORK", "AUTOMATED", "OTHER"]);
+function buildPrompt(template, email, settings) {
+  const base = template || "";
+  const replacements = {
+    "{{sender}}": email.sender || "Unknown Sender",
+    "{{subject}}": email.subject || "(No Subject)",
+    "{{body}}": email.body || "",
+    "{{to}}": email.to || "",
+    "{{date}}": email.date || ""
+  };
 
-export async function runTriage(sender, subject, body, env, { dryRun = false, invokeModel, dispatchNotifications } = { invokeModel: undefined, dispatchNotifications: undefined }) {
-  const prompt = `You are an executive priority triage assistant. Evaluate this incoming email to determine if the user needs an immediate mobile push notification.
-
-INCOMING EMAIL:
-- SENDER: ${sender}
-- SUBJECT: ${subject}
-- BODY: ${body}
-
-CRITICAL CLASSIFICATION RULES:
-1. STRICT NEGATIVES (Always "is_urgent": false):
-  - Promotional emails, automated newsletters, discounts, receipts, and order shipping notifications.
-  - Standard calendar invitations, acceptances, and automatic reminders (UNLESS it explicitly mentions a last-minute same-day cancellation or reschedule).
-  - Routine automated system notifications, summaries, or digests (e.g., Jira updates, social media pings, LinkedIn).
-  - Social media pings include replies from sites like Reddit.
-
-2. POSITIVE URGENCY TRIGGERS (Mark "is_urgent": true):
-  - REPLIES: Any incoming email that is a direct response to a thread initiated by the user (look for "Re:", quoted previous threads, or direct conversational context).
-  - HIGH-IMPACT / NON-ROUTINE: Out-of-the-ordinary events requiring attention (e.g., job/school offer or acceptance letters, formal contracts, regulatory notices, high-priority approvals, or direct personal/business requests requiring timely action).
-  - BLOCKERS: Any person explicitly waiting on the user's action or response.
-
-OUTPUT SPECIFICATION:
-Return ONLY a valid, parseable JSON object (no markdown backticks) with these exact keys:
-{
-  "is_urgent": true,
-  "account_type": "PERSONAL",
-  "reason": "1-sentence specific reason why this was flagged as urgent or non-urgent.",
-  "summary": "1-2 sentence concise summary detailing what the sender wants or what happened."
-}`;
-
-  const models = getConfiguredModels(env);
-  let triage = null;
-  let usedModel = null;
-  const errors = [];
-
-  for (const model of models) {
-    try {
-      const parsed = await invokeModel(env, model, prompt);
-      const data = isValidTriage(parsed) ? parsed : null;
-      if (!data) {
-        const payload = parsed.response || (parsed.choices?.[0]?.message?.content && JSON.parse(parsed.choices[0].message.content));
-        if (payload && isValidTriage(payload)) {
-          triage = { is_urgent: payload.is_urgent, account_type: payload.account_type, reason: payload.reason, summary: payload.summary };
-        } else {
-          throw new Error(`Output violated schema: ${JSON.stringify(payload || parsed)}`);
-        }
-        if (!validAccountTypes.has(triage.account_type)) {
-          throw new Error(`Invalid account_type: ${triage.account_type}`);
-        }
-      } else {
-        if (!validAccountTypes.has(data.account_type)) {
-          throw new Error(`Invalid account_type: ${data.account_type}`);
-        }
-        triage = data;
-      }
-      usedModel = model;
-      break;
-    } catch (err) {
-      errors.push(`${model}: ${err.message}`);
+  let prompt = base;
+  let hasEmailTokens = false;
+  for (const [token, value] of Object.entries(replacements)) {
+    if (prompt.includes(token)) {
+      hasEmailTokens = true;
+      prompt = prompt.split(token).join(value);
     }
   }
 
-  if (!triage) throw new Error(`All models failed. Details: ${errors.join(" | ")}`);
-
-  if (triage.is_urgent && !dryRun && dispatchNotifications) {
-    await dispatchNotifications(env, {
-      title: subject.slice(0, 50),
-      message: `${triage.summary}\n\nReason: ${triage.reason}`,
-      sound: "siren",
-      priority: 1
-    });
+  if (!hasEmailTokens) {
+    prompt += `\n\nINCOMING EMAIL:\n- SENDER: ${replacements["{{sender}}"]}\n- SUBJECT: ${replacements["{{subject}}"]}\n- BODY: ${replacements["{{body}}"]}`;
   }
 
-  return { ...triage, _meta: { model: usedModel } };
+  if (settings?.sensitivity === "high") {
+    prompt += "\n\nSENSITIVITY: High. Err on the side of marking borderline emails as urgent.";
+  } else if (settings?.sensitivity === "low") {
+    prompt += "\n\nSENSITIVITY: Low. Only mark truly critical or time-sensitive emails as urgent.";
+  }
+
+  return prompt;
+}
+
+function extractTriagePayload(rawResult) {
+  if (isValidTriage(rawResult)) return rawResult;
+  const candidate = rawResult?.response ?? rawResult?.choices?.[0]?.message?.content;
+  if (!candidate) return null;
+  const parsed = typeof candidate === "string" ? JSON.parse(candidate) : candidate;
+  return isValidTriage(parsed) ? parsed : null;
+}
+
+function formatNotificationPayload(triage, email, settings) {
+  const parts = [triage.summary];
+  if (settings?.includeReason !== false && triage.reason) {
+    parts.push(`Reason: ${triage.reason}`);
+  }
+  if (settings?.includeAccountType !== false && triage.account_type) {
+    parts.push(`Type: ${triage.account_type}`);
+  }
+
+  return {
+    title: (email.subject || "Email Alert").slice(0, 80),
+    message: parts.join("\n\n"),
+    sound: settings?.defaultSound || "siren",
+    priority: Number.isFinite(Number(settings?.defaultPriority)) ? Number(settings.defaultPriority) : 1,
+    accountType: triage.account_type,
+    reason: triage.reason,
+    summary: triage.summary,
+    sender: email.sender,
+    subject: email.subject
+  };
+}
+
+export async function runTriage(sender, subject, body, env, options = {}) {
+  const startedAt = Date.now();
+  const dryRun = Boolean(options.dryRun);
+  const settings = options.settings || await getSettings(env);
+  const email = {
+    sender: sender || "Unknown Sender",
+    subject: subject || "(No Subject)",
+    body: String(body || "").slice(0, settings.maxBodyLength || 2000),
+    to: options.to || "",
+    date: options.date || ""
+  };
+
+  let triage = null;
+  let usedModel = null;
+  let source = "ai";
+  let matchedRule = null;
+  const errors = [];
+
+  const ruleVerdict = evaluatePreRules(email, settings);
+  if (ruleVerdict) {
+    matchedRule = ruleVerdict._ruleMatch;
+    source = "rule";
+    usedModel = `rule:${matchedRule.rule}`;
+    triage = {
+      is_urgent: ruleVerdict.is_urgent,
+      account_type: ruleVerdict.account_type,
+      reason: ruleVerdict.reason,
+      summary: ruleVerdict.summary
+    };
+  } else {
+    let invokeModel = options.invokeModel;
+    if (!invokeModel) {
+      const { createModelInvoker } = await import("../providers/index.js");
+      invokeModel = createModelInvoker(settings, env);
+    }
+
+    const prompt = buildPrompt(settings.urgencyPrompt, email, settings);
+    const models = getConfiguredModels(env, settings);
+
+    for (const model of models) {
+      try {
+        const parsed = await invokeModel(env, model, prompt);
+        const payload = extractTriagePayload(parsed);
+        if (!payload) {
+          throw new Error(`Output violated schema: ${JSON.stringify(parsed)}`);
+        }
+        if (!VALID_ACCOUNT_TYPES.has(payload.account_type)) {
+          throw new Error(`Invalid account_type: ${payload.account_type}`);
+        }
+        triage = {
+          is_urgent: payload.is_urgent,
+          account_type: payload.account_type,
+          reason: payload.reason,
+          summary: payload.summary
+        };
+        usedModel = model;
+        break;
+      } catch (err) {
+        errors.push(`${model}: ${err.message}`);
+      }
+    }
+
+    if (!triage) {
+      throw new Error(`All models failed. Details: ${errors.join(" | ")}`);
+    }
+  }
+
+  const result = {
+    ...triage,
+    _meta: {
+      model: usedModel,
+      provider: source === "rule" ? "rule" : (settings.aiProvider || "cloudflare"),
+      source,
+      matchedRule,
+      suppressedByQuietHours: false,
+      dispatched: false,
+      fallbackAttempts: errors.length,
+      durationMs: Date.now() - startedAt
+    }
+  };
+
+  const suppressed = shouldSuppressForQuietHours(result, settings, options.now);
+  result._meta.suppressedByQuietHours = suppressed;
+
+  if (result.is_urgent && !dryRun && !suppressed && options.dispatchNotifications) {
+    const payload = formatNotificationPayload(result, email, settings);
+    result._meta.dispatch = await options.dispatchNotifications(env, payload);
+    result._meta.dispatched = true;
+  }
+
+  return result;
 }

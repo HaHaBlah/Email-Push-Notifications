@@ -1,9 +1,13 @@
+import { resolveStore } from "./store.js";
+
 export const DEFAULT_MODELS = [
   "cloudflare/auto",
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   "@cf/google/gemma-4-26b-a4b-it",
   "@cf/meta/llama-3.1-8b-instruct"
 ];
+
+export const VALID_ACCOUNT_TYPES = new Set(["PERSONAL", "WORK", "AUTOMATED", "OTHER"]);
 
 export const TRIAGE_SCHEMA = {
   type: "object",
@@ -30,20 +34,46 @@ export const TRIAGE_SCHEMA = {
   additionalProperties: false
 };
 
-export const getOrInitToken = async (env, key) => {
-  if (env[key]) return env[key];
-  if (env.SETTINGS_KV) {
-    const existing = await env.SETTINGS_KV.get(key);
-    if (existing) return existing;
-    const newToken = crypto.randomUUID ? crypto.randomUUID() : "token_" + Math.random().toString(36).substring(2, 15);
-    await env.SETTINGS_KV.put(key, newToken);
-    return newToken;
+function generateToken() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
   }
-  return null;
-};
+  return "token_" + Math.random().toString(36).substring(2, 15);
+}
 
-export const getConfiguredModels = (env) => {
-  if (!env.AI_MODELS || typeof env.AI_MODELS !== "string") return DEFAULT_MODELS;
-  const parsed = env.AI_MODELS.split(",").map((m) => m.trim()).filter(Boolean);
-  return parsed.length > 0 ? parsed : DEFAULT_MODELS;
-};
+export async function getOrInitToken(env, key) {
+  if (env?.[key]) return env[key];
+  const store = resolveStore(env);
+  if (!store) return null;
+  const existing = await store.getText(key);
+  if (existing) return existing;
+  const newToken = generateToken();
+  await store.putText(key, newToken);
+  return newToken;
+}
+
+export async function rotateToken(env, key) {
+  const store = resolveStore(env);
+  if (!store) throw new Error("Settings store not configured");
+  const newToken = generateToken();
+  await store.putText(key, newToken);
+  return newToken;
+}
+
+export function parseModelList(value) {
+  if (Array.isArray(value)) {
+    return value.map((m) => String(m).trim()).filter(Boolean);
+  }
+  if (typeof value === "string") {
+    return value.split(",").map((m) => m.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+export function getConfiguredModels(env, settings = null) {
+  const fromSettings = parseModelList(settings?.aiModels);
+  if (fromSettings.length > 0) return fromSettings;
+  const fromEnv = parseModelList(env?.AI_MODELS);
+  if (fromEnv.length > 0) return fromEnv;
+  return DEFAULT_MODELS;
+}
