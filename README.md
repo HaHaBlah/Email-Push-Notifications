@@ -86,3 +86,16 @@ Protected endpoints accept `?token=ADMIN_TOKEN`, `Authorization: Bearer ADMIN_TO
 - `npm run lint` — ESLint check.
 - `npm run typecheck` — `wrangler types && tsc --noEmit`.
 - `npm run check` — run lint, typecheck, and tests.
+
+## Documentation
+
+- [Technical Architecture](docs/ARCHITECTURE.md) — module layout, pipeline flow, providers, notifiers, and storage abstractions.
+- [HTTP API & Webhook Reference](docs/API.md) — auth tokens, ingest payloads, settings endpoints, and diagnostic routes.
+- [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, and channels.
+- [Project Plan](docs/PLAN.md) — product requirements and phase checklists.
+
+## Contributing
+
+Contributions are welcome! Please read the [Contributing Guide](docs/CONTRIBUTING.md) for GitHub workflow, PR/CI expectations, coding style rules, and testing guidelines before opening a pull request.
+
+**AI Coding Agents:** Please read [AGENTS.md](AGENTS.md) first for project rules, autonomous execution workflow, and documentation maintenance requirements (including keeping [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) continually updated).

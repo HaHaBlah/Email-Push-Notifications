@@ -1,7 +1,3 @@
-/*
- * Platform-agnostic key-value store adapters for settings and tokens.
- */
-
 export function createKvStore(kv) {
   return {
     async getJson(key) {

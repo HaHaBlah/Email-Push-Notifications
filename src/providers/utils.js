@@ -1,7 +1,3 @@
-/*
- * Shared helpers for parsing LLM JSON responses and decision model outputs.
- */
-
 export function parseModelJson(raw) {
   if (raw === null || raw === undefined) {
     throw new Error("Empty response");

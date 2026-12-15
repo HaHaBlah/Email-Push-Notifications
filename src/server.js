@@ -1,6 +1,3 @@
-/*
- * Standalone Node.js HTTP server adapter using the platform-agnostic app router.
- */
 import http from "node:http";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";

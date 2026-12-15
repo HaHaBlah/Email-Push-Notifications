@@ -1,7 +1,3 @@
-/*
- * Deterministic pre-triage rules and quiet-hours evaluation.
- */
-
 export function normalizeRuleList(value) {
   if (Array.isArray(value)) {
     return value.map((item) => String(item).trim()).filter(Boolean);
@@ -52,6 +48,14 @@ export function matchesSenderPattern(sender, rawPatterns) {
   return null;
 }
 
+function matchesRegex(body, flags, target) {
+  try {
+    return new RegExp(body, flags).test(target);
+  } catch {
+    return false;
+  }
+}
+
 export function matchesKeyword(text, rawKeywords) {
   const keywords = normalizeRuleList(rawKeywords);
   if (keywords.length === 0) return null;
@@ -62,13 +66,7 @@ export function matchesKeyword(text, rawKeywords) {
       const lastSlash = kw.lastIndexOf("/");
       const body = kw.slice(1, lastSlash);
       const flags = kw.slice(lastSlash + 1) || "i";
-      try {
-        if (new RegExp(body, flags).test(target)) return kw;
-      } catch {
-        /*
-         * Ignore invalid user regex and fall back to literal match.
-         */
-      }
+      if (matchesRegex(body, flags, target)) return kw;
     }
     if (target.toLowerCase().includes(kw.toLowerCase())) {
       return kw;
