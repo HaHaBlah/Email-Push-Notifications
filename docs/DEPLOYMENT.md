@@ -6,10 +6,37 @@ This guide covers deploying `outlook-email-pushover` on Cloudflare Workers (with
 
 ## 1. Deployment Options
 
-### Option A: One-Click Cloudflare Deploy
-Use the **Deploy to Cloudflare Workers** button in [`README.md`](../README.md). Cloudflare automatically provisions the `SETTINGS_KV` namespace and `AI` binding defined in [`wrangler.jsonc`](../wrangler.jsonc).
+### Option A: Zero-GitHub One-Command Deploy (Recommended)
+Deploy straight from your terminal with only a Cloudflare account (no GitHub account or Cloudflare GitHub App required):
 
-### Option B: Manual CLI Deploy (`workers.dev` + Webhook Ingest)
+```bash
+npx --yes github:HaHaBlah/Email-Push-Notifications
+```
+
+Or from a cloned repository:
+
+```bash
+npm install
+npm run quick-deploy
+```
+
+The script (`scripts/deploy-cloudflare.js`) authenticates directly via `wrangler login`, deploys the Worker (auto-provisioning `SETTINGS_KV` and `AI`), inspects existing secrets (`wrangler secret list --format json`), generates any missing `ADMIN_TOKEN` or `INGEST_TOKEN` via `wrangler secret bulk` over `stdin` while preserving existing secrets on re-deploys, and prints your ready-to-open Settings UI and Webhook Ingest URLs.
+
+Supported flags:
+- `--name <worker-name>` — override the Worker name in `wrangler.jsonc`
+- `--account-id <id>` — set `CLOUDFLARE_ACCOUNT_ID` for multi-account setups
+- `--admin-token <token>` / `--ingest-token <token>` — supply explicit token values instead of generating random tokens
+- `--rotate-tokens` — regenerate both `ADMIN_TOKEN` and `INGEST_TOKEN` even if already present
+- `--skip-secrets` — deploy without reading or modifying Worker secrets
+- `--dry-run` — run `wrangler deploy --dry-run` without logging in, uploading, or modifying secrets
+- `-h`, `--help` — show CLI usage
+
+### Option B: One-Click Cloudflare Deploy (Requires GitHub)
+Use the **Deploy to Cloudflare Workers** button in [`README.md`](../README.md). Cloudflare clones the repository into your GitHub account via the Cloudflare GitHub App and automatically provisions the `SETTINGS_KV` namespace and `AI` binding defined in [`wrangler.jsonc`](../wrangler.jsonc).
+
+> **Troubleshooting `"Your GitHub authorization has expired"`:** Go to **GitHub → Settings → Applications → Installed GitHub Apps**, uninstall **Cloudflare Workers and Pages**, and retry the button—or bypass GitHub entirely using **Option A** above.
+
+### Option C: Manual CLI Deploy (`workers.dev` + Webhook Ingest)
 For zero-domain setups using Cloudflare's `*.workers.dev` URL:
 
 ```bash
@@ -26,12 +53,12 @@ npx wrangler secret put INGEST_TOKEN
 
 Open `https://<your-worker>.<subdomain>.workers.dev/settings?token=<ADMIN_TOKEN>`, copy the **Webhook Ingest URL**, and configure **CloudMailin** (`@cloudmailin.net`) or **Resend Inbound** (`@<id>.resend.app`) to `POST` incoming mail to that URL.
 
-### Option C: Custom Domain (Cloudflare Email Routing)
+### Option D: Custom Domain (Cloudflare Email Routing)
 1. Add your domain to Cloudflare and enable **Email Routing**.
 2. Create an Email Routing rule (specific address or catch-all) pointing to the `outlook-email-pushover` Worker (`email()` handler in [`src/worker.js`](../src/worker.js)).
-3. Deploy the Worker (`npm run deploy`) and configure rules/targets in `/settings?token=<ADMIN_TOKEN>`.
+3. Deploy the Worker (`npm run quick-deploy` or `npm run deploy`) and configure rules/targets in `/settings?token=<ADMIN_TOKEN>`.
 
-### Option D: Self-Hosted Node.js
+### Option E: Self-Hosted Node.js
 [`src/server.js`](../src/server.js) provides a zero-Cloudflare Node.js HTTP server reusing the full triage router and pipeline:
 
 ```js

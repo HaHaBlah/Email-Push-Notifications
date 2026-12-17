@@ -4,10 +4,14 @@
   "private": true,
   "description": "AI email triage for Cloudflare Email Routing — pushes only urgent mail to Pushover.",
   "type": "module",
+  "bin": {
+    "outlook-email-pushover": "./scripts/deploy-cloudflare.js"
+  },
   "scripts": {
     "test": "node --test",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "quick-deploy": "node scripts/deploy-cloudflare.js",
     "tail": "wrangler tail",
     "secrets": "echo 'Run: npx wrangler secret put PUSHOVER_APP_TOKEN && npx wrangler secret put PUSHOVER_USER_KEY'",
     "typecheck": "wrangler types && tsc --noEmit",

@@ -52,7 +52,8 @@ flowchart TD
 | `src/routes/` | Route handlers for authentication (`auth.js`), settings (`settings.js`), diagnostics (`diagnostics.js`), and webhook ingest (`inbound.js`) |
 | `src/ui/` | Single-page HTML settings template (`settingsHtml.js`), inline CSS (`styles.js`), and client scripts (`targetScript.js`, `clientScript.js`) |
 | `src/*.d.ts`, `src/**/*.d.ts` | TypeScript declaration files checked via `tsc --noEmit` (`checkJs: true` in `tsconfig.json`) |
-| `test/` | `node --test` unit test suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `worker`) |
+| `scripts/deploy-cloudflare.js` | Zero-GitHub one-command Cloudflare deploy CLI (Wrangler login, deploy, and `stdin` secret setup) |
+| `test/` | `node --test` unit test suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
 
 ---
 
@@ -189,7 +190,7 @@ When `settings.summarize === false` or a decision model returns an empty summary
 Verification follows a three-layer shift-left model (see [`docs/CODE_REVIEW.md`](./CODE_REVIEW.md) and [`REVIEW.md`](../REVIEW.md)):
 
 - **Layer 1 — Deterministic Automated Gates (`npm run check`):**
-  - **`npm run lint` (`eslint.config.js`):** Enforces ESM globals, `local/no-comments` (no comments in JS files to improve AI performance), `no-unused-vars` (`_` prefix), and warns when source/test files exceed 250 non-blank lines.
+  - **`npm run lint` (`eslint.config.js`):** Enforces ESM globals across `src/**/*.js`, `test/**/*.js`, and `scripts/**/*.js`, `local/no-comments` (disallowing comments in JS files except line-1 `Shebang` in CLI scripts), `no-unused-vars` (`_` prefix), and warns when source/test/script files exceed 250 non-blank lines.
   - **`npm run typecheck`:** Runs `wrangler types && tsc --noEmit` across `src/**/*` using `.d.ts` files (`checkJs: true`).
   - **`npm test`:** Runs `node --test` over `test/*.test.js` using synthetic emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` bindings (zero live network calls).
   - Enforced on every push and PR via [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
