@@ -12,6 +12,7 @@ const localPlugin = {
         return {
           Program() {
             for (const comment of context.sourceCode.getAllComments()) {
+              if (comment.type === "Shebang") continue;
               context.report({
                 loc: comment.loc,
                 message: "Comments are disallowed in this repository."
@@ -72,6 +73,27 @@ export default [
         clearTimeout: "readonly",
         setInterval: "readonly",
         clearInterval: "readonly",
+      },
+      ecmaVersion: "latest",
+      sourceType: "module",
+    },
+    rules: {
+      "local/no-comments": "error",
+      "max-lines": ["warn", { max: 250, skipBlankLines: true }],
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    files: ["scripts/**/*.js"],
+    plugins: { local: localPlugin },
+    languageOptions: {
+      globals: {
+        process: "readonly",
+        console: "readonly",
+        URL: "readonly",
+        Buffer: "readonly",
+        setTimeout: "readonly",
+        clearTimeout: "readonly",
       },
       ecmaVersion: "latest",
       sourceType: "module",

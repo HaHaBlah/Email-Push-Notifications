@@ -13,7 +13,28 @@ AI email triage on Cloudflare Workers (or self-hosted Node.js). Inbound email is
 
 ## Quick Deploy
 
+### Zero-GitHub one-command deploy (recommended)
+
+Deploy straight to your Cloudflare account without a GitHub account or the Cloudflare GitHub App:
+
+```bash
+npx --yes github:HaHaBlah/Email-Push-Notifications
+```
+
+Or from a local checkout:
+
+```bash
+npm install
+npm run quick-deploy
+```
+
+This logs into Cloudflare directly via Wrangler OAuth, deploys the Worker (auto-provisioning `SETTINGS_KV` and `AI`), generates any missing `ADMIN_TOKEN` and `INGEST_TOKEN` secrets, and prints your ready-to-open Settings UI and Webhook Ingest URLs.
+
+### One-click button (requires GitHub)
+
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HaHaBlah/Email-Push-Notifications)
+
+> If clicking the button shows `"Your GitHub authorization has expired"`, either uninstall **Cloudflare Workers and Pages** under **GitHub → Settings → Applications → Installed GitHub Apps** and retry, or use the zero-GitHub `npx` / `npm run quick-deploy` command above.
 
 ## Setup
 
@@ -82,6 +103,7 @@ Protected endpoints accept `?token=ADMIN_TOKEN`, `Authorization: Bearer ADMIN_TO
 - `npm test` — unit tests (`node --test`).
 - `npm run dev` — local Worker at http://localhost:8787.
 - `npm run deploy` — deploy to Cloudflare.
+- `npm run quick-deploy` — zero-GitHub one-command Cloudflare deploy + token setup.
 - `npm run tail` — live production logs.
 - `npm run lint` — ESLint check.
 - `npm run typecheck` — `wrangler types && tsc --noEmit`.
