@@ -88,7 +88,7 @@ Variables can be set in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.va
 | `PUSHOVER_APP_TOKEN` | Legacy Pushover app token fallback (when no targets are saved) | — |
 | `PUSHOVER_USER_KEY` | Legacy Pushover user key fallback (when no targets are saved) | — |
 
-Settings saved in `/settings` take precedence over environment defaults for `aiProvider`, `aiModels`, `aiGatewayId`, `aiBaseUrl`, `aiApiKey`, and `notificationTargets`.
+Settings saved in `/settings` take precedence over environment defaults for `aiProvider`, `aiModels`, `aiGatewayId`, `aiBaseUrl`, `aiApiKey`, and `notificationTargets`. Conversely, `ADMIN_TOKEN` and `INGEST_TOKEN` set via environment variables or `npx wrangler secret put` take precedence over store-persisted tokens (`getOrInitToken()` in [`src/core/config.js`](../src/core/config.js)), so `/settings/rotate-token` does not override env-pinned tokens until updated via `npx wrangler secret put`.
 
 ---
 
@@ -115,3 +115,41 @@ Configure one or more targets (including multiple targets of the same type) in `
 - **Discord**: `webhookUrl`, `username`, `mentionPrefix` (set channel notification setting to **All Messages** for mobile push)
 - **Slack**: `webhookUrl`, optional `channel`, `username`
 - **Generic Webhook**: `url`, `method`, custom `headers` JSON (useful for Apprise, Home Assistant, n8n)
+
+---
+
+## 6. Observability & Monitoring
+
+- **Cloudflare Workers Observability:** [`wrangler.jsonc`](../wrangler.jsonc) enables `"observability": { "enabled": true }` for request traces and Worker logs in the Cloudflare Dashboard.
+- **Live log tailing:** Stream real-time production errors and `console.log` events with `npm run tail` (`wrangler tail`).
+- **Failure push alerts:** When `notifyOnError` is enabled (the default), unhandled errors in `email()` or `POST /inbound/email` trigger `notifyFailure()` to alert configured targets (`Email Triage Failed`).
+- **Structured triage telemetry:** Triage responses include `_meta` (`model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `fallbackAttempts`, `durationMs`, and `dispatch` status counts).
+
+---
+
+## 7. Rollback & Recovery
+
+Keep recovery fast when a deployment introduces an issue:
+
+1. **Inspect recent Worker deployments:**
+   ```bash
+   npx wrangler deployments
+   ```
+2. **Roll back the Cloudflare Worker immediately:**
+   ```bash
+   # Revert to the immediately preceding Worker version
+   npx wrangler rollback
+
+   # Or revert to a specific version ID non-interactively
+   npx wrangler rollback <VERSION_ID> --message "Revert <reason>"
+   ```
+   > **Note:** Rollbacks require compatible bindings (`SETTINGS_KV`, `AI`) and configuration.
+3. **Revert in Git:**
+   ```bash
+   git revert <commit-sha>
+   npm run check
+   ```
+   Open a PR or deploy once CI passes, then add a regression test and update [`REVIEW.md`](../REVIEW.md) per [`docs/CODE_REVIEW.md`](./CODE_REVIEW.md).
+4. **Back up and restore settings:**
+   - Export settings JSON via `GET /settings/export` before major changes and restore with `POST /settings/import`.
+   - For self-hosted Node.js (`src/server.js`), back up the JSON `dataFile` (e.g., `./data/settings.json`) and restrict its file permissions.

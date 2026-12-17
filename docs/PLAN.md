@@ -27,8 +27,9 @@ General public (1-click deploy, zero custom domain required by default) and tech
   3. Per-target push delivery test (`POST /test/notify/:targetId`)
 
 ## Nice to have
-- Self-hostable runtime adapter (Node/Docker HTTP server reusing the core pipeline without Cloudflare bindings).
+- Docker packaging for the self-hosted Node.js runtime (`src/server.js`).
 - Upstream update guide / GitHub Actions sync workflow for forked repos.
+- Dedicated UI redesign after backend stabilization.
 
 ## Not doing
 - No email-sending notifiers (`send_email` binding) — alerts must be mobile push notifications.
@@ -55,3 +56,10 @@ General public (1-click deploy, zero custom domain required by default) and tech
 - [x] Configure KV binding (`SETTINGS_KV`) in `wrangler.jsonc` for auto-provisioning on Deploy button click.
 - [x] Serve a clean, single-page HTML UI at `/settings` (no nav bar) to edit rules/prompt, AI model/provider, and notification targets, with inline test buttons for each pipeline step and each notifier.
 - [x] Update `README.md` with the Deploy to Cloudflare button, zero-domain setup (CloudMailin / Resend Inbound), custom-domain setup, and pipeline verification steps.
+
+### Phase 4: Multi-Provider Triage, Pre-Triage Rules, Self-Hosting & Modular Refactor
+- [x] Add Anthropic (`src/providers/anthropic.js`) and Google Gemini (`src/providers/gemini.js`) adapters alongside Cloudflare Workers AI and OpenAI-compatible providers.
+- [x] Implement deterministic sender/keyword/regex pre-rules and quiet-hours suppression (`src/core/rules.js`).
+- [x] Add platform-agnostic store abstraction (`src/core/store.js`) and self-hosted Node.js HTTP server adapter (`src/server.js`).
+- [x] Add settings export/import/reset, token rotation (`/settings/*`), unsaved target test (`/test/notify`), and Telegram chat discovery (`/test/telegram/chats`).
+- [x] Split router/routes/UI (`src/app.js`, `src/routes/`, `src/ui/`) and domain unit tests (`test/*.test.js`), enforcing lint (`local/no-comments`) and `tsc --noEmit` in CI.
