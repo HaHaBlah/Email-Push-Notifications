@@ -154,6 +154,8 @@ export function parseEmailSimple(rawEmail, maxBodyLength = 2000) {
   const subject = subjectMatch ? decodeMimeHeader(subjectMatch[1].trim()) : "(No Subject)";
   const fromMatch = rawEmail.match(/From:([^\r\n]*)/i);
   const from = fromMatch ? fromMatch[1].replace(/<([^>]*)>/, "$1").trim() : "Unknown Sender";
+  const toMatch = rawEmail.match(/^To:([^\r\n]*)/im);
+  const to = toMatch ? decodeMimeHeader(toMatch[1].trim()) : "";
 
-  return { from, to: "", replyTo: "", subject, body, date: "", messageId: "" };
+  return { from, to, replyTo: "", subject, body, date: "", messageId: "" };
 }

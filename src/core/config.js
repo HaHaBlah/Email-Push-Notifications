@@ -34,6 +34,21 @@ export const TRIAGE_SCHEMA = {
   additionalProperties: false
 };
 
+export const TRIAGE_SCHEMA_NO_SUMMARY = {
+  type: "object",
+  properties: {
+    is_urgent: TRIAGE_SCHEMA.properties.is_urgent,
+    account_type: TRIAGE_SCHEMA.properties.account_type,
+    reason: TRIAGE_SCHEMA.properties.reason
+  },
+  required: ["is_urgent", "account_type", "reason"],
+  additionalProperties: false
+};
+
+export function getTriageSchema(summarize = true) {
+  return summarize === false ? TRIAGE_SCHEMA_NO_SUMMARY : TRIAGE_SCHEMA;
+}
+
 function generateToken() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();

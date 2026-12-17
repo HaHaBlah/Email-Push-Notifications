@@ -1,8 +1,13 @@
-export async function sendPushover(target, { title, message, sound, priority }) {
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "../core/notification-format.js";
+
+export async function sendPushover(target, payloadInput) {
   const token = target.token || target.appToken;
   const user = target.user || target.userKey;
   if (!token) throw new Error("pushover: app token is required");
   if (!user) throw new Error("pushover: user key is required");
+
+  const { title, message, sound, priority, summarized } = payloadInput;
+  const isFull = summarized === false;
 
   const effectivePriority = target.priority !== undefined && target.priority !== ""
     ? Number(target.priority)
@@ -11,8 +16,15 @@ export async function sendPushover(target, { title, message, sound, priority }) 
   const body = {
     token,
     user,
-    title: title || "Email Alert",
-    message: message || "",
+    title: isFull ? buildEmailTitle(payloadInput, 250) : (title || "Email Alert"),
+    message: isFull
+      ? composeBoundedMessage({
+        header: buildMetadataLines(payloadInput).join("\n"),
+        body: payloadInput.body ?? message,
+        footer: buildFooterLines(payloadInput).join("\n"),
+        maxLength: 1024
+      })
+      : (message || ""),
     sound: target.sound || sound || "pushover",
     priority: Number.isFinite(effectivePriority) ? effectivePriority : 0
   };

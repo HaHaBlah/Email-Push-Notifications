@@ -16,7 +16,13 @@ export interface RunTriageOptions {
     reason?: string;
     summary?: string;
     sender?: string;
+    to?: string;
     subject?: string;
+    body?: string;
+    date?: string;
+    summarized?: boolean;
+    includeReason?: boolean;
+    includeAccountType?: boolean;
   }) => Promise<any>;
 }
 
@@ -32,6 +38,7 @@ export interface TriageResult {
     matchedRule: { rule: string; pattern: string } | null;
     suppressedByQuietHours: boolean;
     dispatched: boolean;
+    summarized: boolean;
     fallbackAttempts: number;
     durationMs: number;
     dispatch?: any;
@@ -43,6 +50,7 @@ export interface ConfigModule {
   rotateToken: (env: Env | Record<string, any>, key: string) => Promise<string>;
   getConfiguredModels: (env: Env | Record<string, any>, settings?: Record<string, any> | null) => string[];
   parseModelList: (value: unknown) => string[];
+  getTriageSchema: (summarize?: boolean) => Record<string, any>;
 }
 
 export interface ParseEmailModule {
@@ -67,5 +75,14 @@ export interface PushoverNotifierModule {
     message?: string;
     sound?: string;
     priority?: number;
+    sender?: string;
+    to?: string;
+    subject?: string;
+    body?: string;
+    reason?: string;
+    accountType?: string;
+    summarized?: boolean;
+    includeReason?: boolean;
+    includeAccountType?: boolean;
   }) => Promise<any>;
 }

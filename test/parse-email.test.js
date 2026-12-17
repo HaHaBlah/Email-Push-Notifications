@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseEmail, decodeMimeHeader, stripHtml } from "../src/core/parse-email.js";
+import { parseEmail, parseEmailSimple, decodeMimeHeader, stripHtml } from "../src/core/parse-email.js";
 
 test("parseEmail extracts from simple MIME", async () => {
   const raw = "From: sender@test.com\r\nTo: me@test.com\r\nSubject: Test Subject\r\n\r\nHello world";
@@ -52,4 +52,10 @@ test("stripHtml and maxBodyLength respect custom body limits", async () => {
   assert.equal(stripHtml("<p>One&nbsp;Two</p>"), "One Two");
   const parsed = await parseEmail("From: a@b.com\r\nSubject: S\r\n\r\n0123456789", { maxBodyLength: 5 });
   assert.equal(parsed.body, "01234");
+});
+
+test("parseEmailSimple extracts To header with MIME decoding", () => {
+  const b64 = Buffer.from("Recipient", "utf8").toString("base64");
+  const parsed = parseEmailSimple(`From: Alice <a@b.com>\r\nTo: =?UTF-8?B?${b64}?= <c@d.com>\r\nSubject: Hi\r\n\r\nBody`);
+  assert.equal(parsed.to, "Recipient <c@d.com>");
 });

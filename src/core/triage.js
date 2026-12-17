@@ -1,14 +1,15 @@
 import { getConfiguredModels, VALID_ACCOUNT_TYPES } from "./config.js";
 import { getSettings } from "./settings.js";
 import { evaluatePreRules, shouldSuppressForQuietHours } from "./rules.js";
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "./notification-format.js";
 
-const isValidTriage = (obj) => (
+const isValidTriage = (obj, requireSummary = true) => (
   obj !== null &&
   obj !== undefined &&
   typeof obj.is_urgent === "boolean" &&
   typeof obj.account_type === "string" &&
   typeof obj.reason === "string" &&
-  typeof obj.summary === "string"
+  (requireSummary ? typeof obj.summary === "string" : (obj.summary === undefined || obj.summary === null || typeof obj.summary === "string"))
 );
 
 function buildPrompt(template, email, settings) {
@@ -40,36 +41,59 @@ function buildPrompt(template, email, settings) {
     prompt += "\n\nSENSITIVITY: Low. Only mark truly critical or time-sensitive emails as urgent.";
   }
 
+  if (settings?.summarize === false) {
+    prompt += "\n\nSUMMARIZATION: Disabled. Do not generate a summary; set \"summary\" to \"\" or omit it.";
+  }
+
   return prompt;
 }
 
-function extractTriagePayload(rawResult) {
-  if (isValidTriage(rawResult)) return rawResult;
+function extractTriagePayload(rawResult, requireSummary = true) {
+  if (isValidTriage(rawResult, requireSummary)) return rawResult;
   const candidate = rawResult?.response ?? rawResult?.choices?.[0]?.message?.content;
   if (!candidate) return null;
   const parsed = typeof candidate === "string" ? JSON.parse(candidate) : candidate;
-  return isValidTriage(parsed) ? parsed : null;
+  return isValidTriage(parsed, requireSummary) ? parsed : null;
 }
 
-function formatNotificationPayload(triage, email, settings) {
-  const parts = [triage.summary];
-  if (settings?.includeReason !== false && triage.reason) {
-    parts.push(`Reason: ${triage.reason}`);
-  }
-  if (settings?.includeAccountType !== false && triage.account_type) {
-    parts.push(`Type: ${triage.account_type}`);
-  }
+function formatNotificationPayload(triage, email, settings, shouldSummarize = true) {
+  const includeReason = settings?.includeReason !== false;
+  const includeAccountType = settings?.includeAccountType !== false;
+  const footerLines = buildFooterLines({
+    reason: triage.reason,
+    accountType: triage.account_type,
+    includeReason,
+    includeAccountType
+  });
+
+  const title = shouldSummarize
+    ? (email.subject || "Email Alert").slice(0, 80)
+    : buildEmailTitle({ sender: email.sender, subject: email.subject }, 120);
+
+  const message = shouldSummarize
+    ? [triage.summary, ...footerLines].join("\n\n")
+    : composeBoundedMessage({
+      header: buildMetadataLines({ sender: email.sender, to: email.to }).join("\n"),
+      body: email.body,
+      footer: footerLines.join("\n")
+    });
 
   return {
-    title: (email.subject || "Email Alert").slice(0, 80),
-    message: parts.join("\n\n"),
+    title,
+    message,
     sound: settings?.defaultSound || "siren",
     priority: Number.isFinite(Number(settings?.defaultPriority)) ? Number(settings.defaultPriority) : 1,
     accountType: triage.account_type,
     reason: triage.reason,
     summary: triage.summary,
     sender: email.sender,
-    subject: email.subject
+    to: email.to,
+    subject: email.subject,
+    body: email.body,
+    date: email.date,
+    summarized: shouldSummarize,
+    includeReason,
+    includeAccountType
   };
 }
 
@@ -85,6 +109,7 @@ export async function runTriage(sender, subject, body, env, options = {}) {
     date: options.date || ""
   };
 
+  const summarizeEnabled = settings.summarize !== false;
   let triage = null;
   let usedModel = null;
   let source = "ai";
@@ -115,7 +140,7 @@ export async function runTriage(sender, subject, body, env, options = {}) {
     for (const model of models) {
       try {
         const parsed = await invokeModel(env, model, prompt);
-        const payload = extractTriagePayload(parsed);
+        const payload = extractTriagePayload(parsed, summarizeEnabled);
         if (!payload) {
           throw new Error(`Output violated schema: ${JSON.stringify(parsed)}`);
         }
@@ -126,7 +151,7 @@ export async function runTriage(sender, subject, body, env, options = {}) {
           is_urgent: payload.is_urgent,
           account_type: payload.account_type,
           reason: payload.reason,
-          summary: payload.summary
+          summary: typeof payload.summary === "string" ? payload.summary : ""
         };
         usedModel = model;
         break;
@@ -140,6 +165,8 @@ export async function runTriage(sender, subject, body, env, options = {}) {
     }
   }
 
+  const shouldSummarize = summarizeEnabled && Boolean(triage.summary && triage.summary.trim());
+
   const result = {
     ...triage,
     _meta: {
@@ -149,6 +176,7 @@ export async function runTriage(sender, subject, body, env, options = {}) {
       matchedRule,
       suppressedByQuietHours: false,
       dispatched: false,
+      summarized: shouldSummarize,
       fallbackAttempts: errors.length,
       durationMs: Date.now() - startedAt
     }
@@ -158,7 +186,7 @@ export async function runTriage(sender, subject, body, env, options = {}) {
   result._meta.suppressedByQuietHours = suppressed;
 
   if (result.is_urgent && !dryRun && !suppressed && options.dispatchNotifications) {
-    const payload = formatNotificationPayload(result, email, settings);
+    const payload = formatNotificationPayload(result, email, settings, shouldSummarize);
     result._meta.dispatch = await options.dispatchNotifications(env, payload);
     result._meta.dispatched = true;
   }

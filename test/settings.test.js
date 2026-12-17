@@ -124,3 +124,16 @@ test("getNotificationTargets falls back to env Pushover secrets if no targets sa
   assert.equal(targets.length, 1);
   assert.equal(targets[0].type, "pushover");
 });
+
+test("getSettings defaults summarize to true and preserves summarize false", async () => {
+  const defaults = await getSettings({});
+  assert.equal(defaults.summarize, true);
+
+  const missingInStore = createMemoryStore({ settings: { aiProvider: "openai" } });
+  const loadedMissing = await getSettings({ SETTINGS_STORE: missingInStore });
+  assert.equal(loadedMissing.summarize, true);
+
+  const disabledStore = createMemoryStore({ settings: { summarize: false } });
+  const loadedDisabled = await getSettings({ SETTINGS_STORE: disabledStore });
+  assert.equal(loadedDisabled.summarize, false);
+});

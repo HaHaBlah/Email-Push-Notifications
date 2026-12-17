@@ -58,7 +58,22 @@ test("invokeModel supports @cf/cloudflare/clef decision model", async () => {
   };
   const result = await invokeModel({ AI: mockAi }, "@cf/cloudflare/clef", "Please approve contract today");
   assert.equal(result.is_urgent, true);
+  assert.equal(result.summary, "");
   assert.ok(result.reason.includes("URGENT"));
+});
+
+test("invokeModel omits summary from json_schema when options.summarize is false", async () => {
+  let capturedSchema = null;
+  const mockAi = {
+    run: async (_model, payload) => {
+      capturedSchema = payload.response_format.json_schema;
+      return { response: '{"is_urgent":true,"account_type":"WORK","reason":"urgent"}' };
+    }
+  };
+  const result = await invokeModel({ AI: mockAi }, "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "prompt", { summarize: false });
+  assert.equal(result.is_urgent, true);
+  assert.equal(capturedSchema.required.includes("summary"), false);
+  assert.equal(capturedSchema.properties.summary, undefined);
 });
 
 test("invokeModel throws on empty response", async () => {

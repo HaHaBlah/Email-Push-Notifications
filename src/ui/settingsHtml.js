@@ -95,6 +95,7 @@ export const settingsHtml = `<!DOCTYPE html>
         <div><label>Default Priority:</label><input type="number" id="defaultPriority" min="-2" max="2"></div>
         <div><label>Default Sound:</label><input type="text" id="defaultSound" placeholder="siren"></div>
       </div>
+      <label class="inline-check"><input type="checkbox" id="summarize"> Summarize email with AI (when off or using a decision model, push full message with sender/recipient details)</label>
       <label class="inline-check"><input type="checkbox" id="includeReason"> Include AI reason in notification</label>
       <label class="inline-check"><input type="checkbox" id="includeAccountType"> Include account category in notification</label>
       <label class="inline-check"><input type="checkbox" id="notifyOnError"> Notify enabled targets if triage fails</label>
@@ -117,6 +118,7 @@ export const settingsHtml = `<!DOCTYPE html>
       <button type="button" class="secondary" data-preset="newsletter">Sample: Newsletter</button>
       <button type="button" class="secondary" data-preset="outage">Sample: Outage</button>
       <label>Test Sender:</label><input type="text" id="testSender" value="ceo@company.com">
+      <label>Test Recipient (To):</label><input type="text" id="testTo" value="you@company.com">
       <label>Test Subject:</label><input type="text" id="testSubject" value="Re: Contract approval needed">
       <label>Test Body:</label><textarea class="compact" id="testBody">Please review and reply before 5pm today.</textarea>
       <button type="button" id="testAI">Test AI Dry Run</button>

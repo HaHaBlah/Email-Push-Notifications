@@ -1,20 +1,49 @@
-function escapeHtml(text) {
-  return String(text || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+import { buildFooterLines, buildMetadataLines, composeBoundedMessage, escapeMarkup, escapeMarkupBounded } from "../core/notification-format.js";
+
+function formatFullTelegramHtml(payload) {
+  const subject = payload.subject || payload.title || "Email Alert";
+  const sender = String(payload.sender || "").trim();
+  const to = String(payload.to || "").trim();
+  const headerLines = [`<b>${escapeMarkup(subject)}</b>`];
+  if (sender) headerLines.push(`<b>From:</b> ${escapeMarkup(sender)}`);
+  if (to) headerLines.push(`<b>To:</b> ${escapeMarkup(to)}`);
+  const headerHtml = headerLines.join("\n");
+
+  const footerLines = buildFooterLines(payload);
+  const footerHtml = footerLines.map((line) => `<i>${escapeMarkup(line)}</i>`).join("\n");
+
+  const rawBody = String(payload.body ?? payload.message ?? "").trim() || "(No message body)";
+  const overhead = headerHtml.length + (footerHtml ? footerHtml.length + 4 : 2);
+  const remaining = 4096 - overhead;
+
+  if (remaining >= 1) {
+    const escapedBody = escapeMarkupBounded(rawBody, remaining);
+    return [headerHtml, escapedBody, footerHtml].filter(Boolean).join("\n\n");
+  }
+
+  const plainFallback = composeBoundedMessage({
+    header: [subject, ...buildMetadataLines(payload)].join("\n"),
+    body: rawBody,
+    footer: footerLines.join("\n"),
+    maxLength: 4096
+  });
+  return escapeMarkupBounded(plainFallback, 4096);
 }
 
-export async function sendTelegram(target, { title, message }) {
+export async function sendTelegram(target, payloadInput) {
   if (!target.botToken) throw new Error("telegram: botToken is required");
   if (!target.chatId) throw new Error("telegram: chatId is required");
   if (target.notification_disabled === true || target.disableNotification === true) return;
 
+  const { title, message, summarized } = payloadInput;
+  const text = summarized === false
+    ? formatFullTelegramHtml(payloadInput)
+    : `${title ? `<b>${escapeMarkup(title)}</b>\n` : ""}${escapeMarkup(message)}`;
+
   const url = `https://api.telegram.org/bot${target.botToken}/sendMessage`;
-  const formattedTitle = title ? `<b>${escapeHtml(title)}</b>\n` : "";
   const payload = {
     chat_id: target.chatId,
-    text: `${formattedTitle}${escapeHtml(message)}`,
+    text,
     parse_mode: "HTML"
   };
   if (target.threadId) {

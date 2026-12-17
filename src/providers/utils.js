@@ -64,6 +64,6 @@ export function normalizeClefOutput(aiData, threshold = 0.5) {
     is_urgent: Boolean(isUrgent),
     account_type: "OTHER",
     reason: `Decision model classified as ${top?.label || "unknown"} (score: ${topScore.toFixed(2)})`,
-    summary: isUrgent ? "Flagged as urgent by classification model." : "Classified as non-urgent by classification model."
+    summary: ""
   };
 }

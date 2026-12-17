@@ -76,7 +76,7 @@ Runs a synthetic or supplied email through the **full** parse → pre-rules/AI t
 
 ### `POST /test/ai`
 Dry-runs pre-rules and AI classification **without** dispatching notifications (`dryRun: true`).
-- Body JSON: `{ "sender": "...", "subject": "...", "body": "..." }`
+- Body JSON: `{ "sender": "...", "to": "...", "subject": "...", "body": "..." }` (`to` optional)
 - Returns `TriageResult` (`200`) or `{ "status": "error", "error": "..." }` (`502`).
 
 ### `POST /test/notify`
@@ -108,6 +108,7 @@ Calls Telegram's `getUpdates` API with `{ "botToken": "..." }` to discover recen
     "matchedRule": null,
     "suppressedByQuietHours": false,
     "dispatched": true,
+    "summarized": true,
     "fallbackAttempts": 0,
     "durationMs": 412,
     "dispatch": {

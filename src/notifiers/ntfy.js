@@ -1,3 +1,5 @@
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "../core/notification-format.js";
+
 function sanitizeHeaderValue(value) {
   const clean = String(value || "Email Alert").replace(/[\r\n]+/g, " ").trim();
   const isLatin1 = /^[\x20-\xff]*$/.test(clean);
@@ -20,13 +22,25 @@ function mapNtfyPriority(priority) {
   return validStrings.has(str) ? str : "default";
 }
 
-export async function sendNtfy(target, { title, message, priority }) {
+export async function sendNtfy(target, payloadInput) {
   const server = (target.server || "https://ntfy.sh").replace(/\/$/, "");
   const topic = target.topic;
   if (!topic) throw new Error("ntfy: topic is required");
 
+  const { title, message, priority, summarized } = payloadInput;
+  const isFull = summarized === false;
+  const effectiveTitle = isFull ? buildEmailTitle(payloadInput, 150) : (title || "Email Alert");
+  const effectiveBody = isFull
+    ? composeBoundedMessage({
+      header: buildMetadataLines(payloadInput).join("\n"),
+      body: payloadInput.body ?? message,
+      footer: buildFooterLines(payloadInput).join("\n"),
+      maxBytes: 4000
+    })
+    : String(message || "");
+
   const headers = {
-    Title: sanitizeHeaderValue(title || "Email Alert")
+    Title: sanitizeHeaderValue(effectiveTitle)
   };
   const mappedPriority = mapNtfyPriority(target.priority ?? priority);
   if (mappedPriority) headers.Priority = mappedPriority;
@@ -42,7 +56,7 @@ export async function sendNtfy(target, { title, message, priority }) {
   const res = await fetch(`${server}/${encodeURIComponent(topic)}`, {
     method: "POST",
     headers,
-    body: String(message || "")
+    body: effectiveBody
   });
   if (!res.ok) throw new Error(`ntfy error (${res.status}): ${await res.text()}`);
 }

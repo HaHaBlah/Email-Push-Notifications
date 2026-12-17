@@ -54,7 +54,7 @@ Use `startNodeServer({ port: 8787, dataFile: "./data/settings.json", env })` fro
 Visit `/settings?token=YOUR_ADMIN_TOKEN` to configure:
 - **AI provider & models** — Cloudflare Workers AI (including `@cf/cloudflare/clef`), OpenAI-compatible (OpenAI, OpenRouter, Groq, Ollama), Anthropic, or Google Gemini, plus sensitivity, temperature, and body length limit.
 - **Pre-triage rules & quiet hours** — sender allow/ignore lists, keyword/regex rules, and scheduled quiet hours.
-- **Urgency prompt & alert formatting** — edit the prompt template (`{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}`), priority/sound defaults, and error alerts.
+- **Urgency prompt & alert formatting** — edit the prompt template (`{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}`), toggle AI summarization (`summarize` — when off or using a decision model, pushes the full email body with sender/recipient details formatted per channel), priority/sound defaults, and error alerts.
 - **Notification targets** — add, reorder, toggle, filter by account type (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), detect Telegram chat IDs, and test unsaved or saved targets inline.
 - **Export / Reset** — download JSON config backup or reset rules/prompt to defaults.
 

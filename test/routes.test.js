@@ -123,3 +123,34 @@ test("createNodeHandler adapts Node req/res without Cloudflare bindings", async 
   assert.equal(status, 200);
   assert.ok(JSON.parse(body).providers.length > 0);
 });
+
+test("settings persists summarize false and /test/inbound forwards to into full notification", async () => {
+  const store = createMemoryStore();
+  const env = {
+    ADMIN_TOKEN: "adm",
+    SETTINGS_STORE: store,
+    AI: { run: async () => ({ response: { is_urgent: true, account_type: "WORK", reason: "Urgent" } }) }
+  };
+
+  const saveRes = await handleRequest(new Request("https://ex.com/settings?token=adm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ summarize: false, notificationTargets: [{ id: "1", type: "ntfy", topic: "full-alerts" }] })
+  }), env);
+  assert.equal(saveRes.status, 200);
+  assert.equal((await saveRes.json()).settings.summarize, false);
+
+  const testRes = await handleRequest(new Request("https://ex.com/test/inbound?token=adm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ from: "Alice <alice@ex.com>", to: "team@ex.com", subject: "Deploy", body: "Full message body text." })
+  }), env);
+  assert.equal(testRes.status, 200);
+  const result = await testRes.json();
+  assert.equal(result._meta.summarized, false);
+  const ntfyCall = fetchCalls.find((c) => c.url.includes("ntfy.sh/full-alerts"));
+  assert.ok(ntfyCall);
+  assert.ok(ntfyCall.init.body.includes("From: Alice <alice@ex.com>"));
+  assert.ok(ntfyCall.init.body.includes("To: team@ex.com"));
+  assert.ok(ntfyCall.init.body.includes("Full message body text."));
+});

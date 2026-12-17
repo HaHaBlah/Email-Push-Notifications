@@ -40,7 +40,8 @@ flowchart TD
 | `src/worker.js` | Cloudflare Worker entry point exporting `fetch` and `email` handlers plus legacy helpers |
 | `src/app.js` | Platform-agnostic Web `Request` / `Response` router (`handleRequest`) shared by Workers and Node.js |
 | `src/server.js` | Standalone Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore`) |
-| `src/core/config.js` | Token lifecycle (`getOrInitToken`, `rotateToken`), `DEFAULT_MODELS`, `VALID_ACCOUNT_TYPES`, `TRIAGE_SCHEMA` |
+| `src/core/config.js` | Token lifecycle (`getOrInitToken`, `rotateToken`), `DEFAULT_MODELS`, `VALID_ACCOUNT_TYPES`, `TRIAGE_SCHEMA`, `TRIAGE_SCHEMA_NO_SUMMARY`, `getTriageSchema` |
+| `src/core/notification-format.js` | Shared channel-agnostic title, sender/receiver metadata, UTF-8/character bounding, and markup escaping helpers |
 | `src/core/store.js` | Key-value storage abstraction (`createKvStore`, `createMemoryStore`, `resolveStore`) |
 | `src/core/settings.js` | Settings defaults, KV merge/save/reset, `getNotificationTargets`, `dispatchNotifications` |
 | `src/core/parse-email.js` | Email parsing via `postal-mime`, RFC 2047 header decoding, HTML stripping, and webhook JSON extraction |
@@ -51,7 +52,7 @@ flowchart TD
 | `src/routes/` | Route handlers for authentication (`auth.js`), settings (`settings.js`), diagnostics (`diagnostics.js`), and webhook ingest (`inbound.js`) |
 | `src/ui/` | Single-page HTML settings template (`settingsHtml.js`), inline CSS (`styles.js`), and client scripts (`targetScript.js`, `clientScript.js`) |
 | `src/*.d.ts`, `src/**/*.d.ts` | TypeScript declaration files checked via `tsc --noEmit` (`checkJs: true` in `tsconfig.json`) |
-| `test/` | `node --test` unit test suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `providers`, `notifiers`, `routes`, `worker`) |
+| `test/` | `node --test` unit test suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `worker`) |
 
 ---
 
@@ -98,10 +99,11 @@ Before invoking an AI model, `evaluatePreRules(email, settings)` checks rules in
 
 ### 4.3 AI Classification & Fallback (`src/core/triage.js` & `src/providers/`)
 When no pre-rule matches:
-1. `buildPrompt()` interpolates `{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, and `{{date}}` into `settings.urgencyPrompt` (appending the email block if no placeholders are present) and appends `sensitivity` guidance (`high` or `low`).
+1. `buildPrompt()` interpolates `{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, and `{{date}}` into `settings.urgencyPrompt` (appending the email block if no placeholders are present) and appends `sensitivity` guidance (`high` or `low`). When `settings.summarize === false`, it also instructs the model not to generate a summary.
 2. `getConfiguredModels(env, settings)` resolves the fallback model list from `settings.aiModels` → `env.AI_MODELS` → `DEFAULT_MODELS`.
-3. `runTriage()` iterates through each configured model sequentially until one returns a valid object matching `TRIAGE_SCHEMA` (`is_urgent`, `account_type` in `PERSONAL | WORK | AUTOMATED | OTHER`, `reason`, `summary`). Errors per model are collected; if all models fail, `runTriage()` throws an aggregated error.
-4. `TriageResult` includes `_meta` telemetry (`model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `fallbackAttempts`, `durationMs`, and `dispatch`).
+3. `runTriage()` iterates through each configured model sequentially until one returns a valid object matching `getTriageSchema(settings.summarize !== false)` (`is_urgent`, `account_type` in `PERSONAL | WORK | AUTOMATED | OTHER`, `reason`, and `summary` when summarization is enabled). Errors per model are collected; if all models fail, `runTriage()` throws an aggregated error.
+4. Non-generative decision models (such as `@cf/cloudflare/clef` via `normalizeClefOutput()`) return `summary: ""`. Whenever `settings.summarize === false` or `summary` is empty, `runTriage()` automatically sets `_meta.summarized = false` and passes the raw email body with `sender`/`to` metadata (`formatNotificationPayload()`) instead of a summary.
+5. `TriageResult` includes `_meta` telemetry (`model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, and `dispatch`).
 
 ---
 
@@ -126,6 +128,13 @@ All LLM outputs pass through `parseModelJson()` (`src/providers/utils.js`), whic
 - `getNotificationTargets(env)` reads `settings.notificationTargets` from the store; if empty, it falls back to a legacy Pushover target constructed from `env.PUSHOVER_APP_TOKEN` and `env.PUSHOVER_USER_KEY`.
 - `dispatchNotifications(env, payload)` filters targets where `enabled !== false` and (if `target.accountTypes` is non-empty) `target.accountTypes.includes(payload.accountType)`.
 - Active targets are invoked concurrently with `Promise.allSettled()`, returning `{ total, sent, failed, skipped, results }` so one failing channel does not block others.
+
+### Channel-Aware Full-Message Formatting (`summarized === false`)
+When `settings.summarize === false` or a decision model returns an empty summary, `src/core/notification-format.js` and each channel adapter format the full message with `From:` / `To:` metadata prominently surfaced and enforce channel limits while keeping header and footer metadata intact:
+- **Bark (`bark.js`):** Uses `subject` as `title`, `From: ... | To: ...` as native iOS `subtitle` (overflowing to the body if `> 180` chars), bounds body to `3500` chars, and switches from query string to `application/x-www-form-urlencoded` POST body when encoded length exceeds `1000` chars.
+- **Discord (`discord.js`):** Uses Embed `author`, `title`, inline `From`/`To` `fields`, bounded `description` (`3800` chars), and category `footer`.
+- **Telegram (`telegram.js`) & Slack (`slack.js`):** Place formatted `subject`, `From:`, and `To:` at the top with entity-safe HTML/mrkdwn escaping bounded to `4096` chars (Telegram) or `12000` chars (Slack).
+- **Pushover (`pushover.js`), ntfy (`ntfy.js`), Gotify (`gotify.js`), Pushbullet (`pushbullet.js`), & Webhook (`webhook.js`):** Surface `Sender — Subject` as title and prepend `From:` / `To:` before the full body (bounded to `250`/`1024` chars for Pushover and `4000` UTF-8 bytes for ntfy; webhooks also emit structured `to`, `body`, `date`, and `summarized` fields).
 
 ### Supported Channels (`NOTIFIER_REGISTRY`)
 - `ntfy` (`src/notifiers/ntfy.js`)
