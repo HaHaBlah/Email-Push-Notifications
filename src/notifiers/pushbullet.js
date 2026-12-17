@@ -1,10 +1,21 @@
-export async function sendPushbullet(target, { title, message, priority }) {
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "../core/notification-format.js";
+
+export async function sendPushbullet(target, payloadInput) {
   if (!target.accessToken) throw new Error("pushbullet: accessToken is required");
+
+  const { title, message, priority, summarized } = payloadInput;
+  const isFull = summarized === false;
 
   const payload = {
     type: "note",
-    title: title || "Email Alert",
-    body: message || ""
+    title: isFull ? buildEmailTitle(payloadInput, 150) : (title || "Email Alert"),
+    body: isFull
+      ? composeBoundedMessage({
+        header: buildMetadataLines(payloadInput).join("\n"),
+        body: payloadInput.body ?? message,
+        footer: buildFooterLines(payloadInput).join("\n")
+      })
+      : (message || "")
   };
   const effectivePriority = target.priority ?? priority;
   if (effectivePriority !== undefined && effectivePriority !== "") {

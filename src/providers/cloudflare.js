@@ -1,4 +1,4 @@
-import { TRIAGE_SCHEMA } from "../core/config.js";
+import { getTriageSchema } from "../core/config.js";
 import { normalizeClefOutput, parseModelJson } from "./utils.js";
 
 function extractGatewayOptions(env, options) {
@@ -36,7 +36,7 @@ export async function invokeModel(env, model, prompt, options = {}) {
     try {
       aiData = await env.AI.run(...runArgs({
         messages: [{ role: "user", content: prompt }],
-        response_format: { type: "json_schema", json_schema: TRIAGE_SCHEMA }
+        response_format: { type: "json_schema", json_schema: getTriageSchema(options.summarize !== false) }
       }));
     } catch (schemaErr) {
       if (schemaErr.message?.includes("JSON Mode") || schemaErr.message?.includes("response_format")) {

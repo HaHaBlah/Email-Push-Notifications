@@ -68,6 +68,7 @@ export const settingsClientScript = `
     el('maxBodyLength').value = s.maxBodyLength || 2000;
 
     el('urgencyPrompt').value = s.urgencyPrompt || '';
+    el('summarize').checked = s.summarize !== false;
     el('includeReason').checked = s.includeReason !== false;
     el('includeAccountType').checked = s.includeAccountType !== false;
     el('notifyOnError').checked = s.notifyOnError !== false;
@@ -132,6 +133,7 @@ export const settingsClientScript = `
       aiTemperature: Number(el('aiTemperature').value),
       sensitivity: el('sensitivity').value,
       maxBodyLength: Number(el('maxBodyLength').value),
+      summarize: el('summarize').checked,
       includeReason: el('includeReason').checked,
       includeAccountType: el('includeAccountType').checked,
       notifyOnError: el('notifyOnError').checked,
@@ -181,16 +183,17 @@ export const settingsClientScript = `
   const formatVerdict = (label, res) => {
     const d = res.data;
     if (!res.ok) return label + ' failed: ' + (d.error || d.message || res.status);
-    return label + ': ' + (d.is_urgent ? 'URGENT' : 'Not urgent') + ' [' + d.account_type + '] via ' + (d._meta?.model || 'unknown') + ' (' + (d._meta?.durationMs ?? 0) + 'ms)\\nReason: ' + d.reason + '\\nSummary: ' + d.summary;
+    const summaryLine = d._meta?.summarized === false ? 'Mode: Full message (summarize off)' : ('Summary: ' + d.summary);
+    return label + ': ' + (d.is_urgent ? 'URGENT' : 'Not urgent') + ' [' + d.account_type + '] via ' + (d._meta?.model || 'unknown') + ' (' + (d._meta?.durationMs ?? 0) + 'ms)\\nReason: ' + d.reason + '\\n' + summaryLine;
   };
 
   el('testAI').onclick = async () => {
-    const body = { sender: el('testSender').value, subject: el('testSubject').value, body: el('testBody').value };
+    const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
     const res = await apiCall('/test/ai', { method: 'POST', body: JSON.stringify(body) });
     showResult('testResults', formatVerdict('AI Dry Run', res), res.ok);
   };
   el('testInbound').onclick = async () => {
-    const body = { sender: el('testSender').value, subject: el('testSubject').value, body: el('testBody').value };
+    const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
     const res = await apiCall('/test/inbound', { method: 'POST', body: JSON.stringify(body) });
     showResult('testResults', formatVerdict('Full Inbound', res), res.ok);
   };

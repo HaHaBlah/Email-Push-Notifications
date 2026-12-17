@@ -8,6 +8,7 @@ async function extractTestEmail(request, maxBodyLength) {
   if (request.method === "GET") {
     return {
       from: "Test Sender <test@example.com>",
+      to: "you@example.com",
       subject: "Test Urgent Subject",
       body: "This is a test email body for simulating urgent notifications. Please reply today."
     };
@@ -36,6 +37,8 @@ export async function handleTestRoute(request, env) {
     try {
       const result = await runTriage(parsed.from || "Unknown Sender", parsed.subject || "(No Subject)", parsed.body || "", env, {
         settings,
+        to: parsed.to,
+        date: parsed.date,
         dispatchNotifications
       });
       return jsonResponse(result);
@@ -50,7 +53,9 @@ export async function handleTestRoute(request, env) {
     try {
       const result = await runTriage(body.sender || "test@example.com", body.subject || "Test", body.body || "", env, {
         dryRun: true,
-        settings
+        settings,
+        to: body.to,
+        date: body.date
       });
       return jsonResponse(result);
     } catch (err) {

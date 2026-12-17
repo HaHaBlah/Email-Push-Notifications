@@ -102,3 +102,100 @@ test("runTriage validates schema output and account_type", async () => {
     /Invalid account_type/
   );
 });
+
+test("runTriage with summarize false pushes full body with sender and recipient", async () => {
+  let capturedPrompt = "";
+  let dispatchedPayload = null;
+  const store = createMemoryStore({
+    settings: { summarize: false, aiModels: "m1" }
+  });
+  const res = await runTriage(
+    "Alice <alice@ex.com>",
+    "Need contract",
+    "Please review section 4 and send feedback today.",
+    { SETTINGS_STORE: store },
+    {
+      to: "bob@ex.com",
+      date: "2026-01-01T12:00:00Z",
+      invokeModel: async (_env, _model, prompt) => {
+        capturedPrompt = prompt;
+        return { is_urgent: true, account_type: "WORK", reason: "Contract request" };
+      },
+      dispatchNotifications: async (_env, payload) => {
+        dispatchedPayload = payload;
+        return { sent: 1 };
+      }
+    }
+  );
+  assert.ok(capturedPrompt.includes("SUMMARIZATION: Disabled"));
+  assert.equal(res._meta.summarized, false);
+  assert.equal(res.summary, "");
+  assert.equal(dispatchedPayload.summarized, false);
+  assert.equal(dispatchedPayload.title, "Alice — Need contract");
+  assert.equal(dispatchedPayload.sender, "Alice <alice@ex.com>");
+  assert.equal(dispatchedPayload.to, "bob@ex.com");
+  assert.ok(dispatchedPayload.message.includes("From: Alice <alice@ex.com>\nTo: bob@ex.com"));
+  assert.ok(dispatchedPayload.message.includes("Please review section 4 and send feedback today."));
+});
+
+test("runTriage falls back to full message when decision model returns empty summary", async () => {
+  let dispatchedPayload = null;
+  const store = createMemoryStore({
+    settings: { summarize: true, aiModels: "@cf/cloudflare/clef" }
+  });
+  const res = await runTriage(
+    "alerts@ex.com",
+    "Server Down",
+    "Primary database node unreachable.",
+    {
+      SETTINGS_STORE: store,
+      AI: {
+        run: async () => [{ label: "URGENT", score: 0.94 }]
+      }
+    },
+    {
+      to: "ops@ex.com",
+      dispatchNotifications: async (_env, payload) => {
+        dispatchedPayload = payload;
+        return { sent: 1 };
+      }
+    }
+  );
+  assert.equal(res.is_urgent, true);
+  assert.equal(res.summary, "");
+  assert.equal(res._meta.summarized, false);
+  assert.equal(dispatchedPayload.summarized, false);
+  assert.ok(dispatchedPayload.message.includes("From: alerts@ex.com\nTo: ops@ex.com"));
+  assert.ok(dispatchedPayload.message.includes("Primary database node unreachable."));
+});
+
+test("runTriage pre-rule match with summarize false pushes full message", async () => {
+  let dispatchedPayload = null;
+  const store = createMemoryStore({
+    settings: {
+      summarize: false,
+      rules: { alwaysUrgentSenders: ["vip@ex.com"] }
+    }
+  });
+  const res = await runTriage("vip@ex.com", "Call me", "Full details here.", { SETTINGS_STORE: store }, {
+    to: "me@ex.com",
+    dispatchNotifications: async (_env, payload) => {
+      dispatchedPayload = payload;
+      return { sent: 1 };
+    }
+  });
+  assert.equal(res._meta.source, "rule");
+  assert.equal(res._meta.summarized, false);
+  assert.equal(dispatchedPayload.summarized, false);
+  assert.ok(dispatchedPayload.message.includes("From: vip@ex.com\nTo: me@ex.com"));
+  assert.ok(dispatchedPayload.message.includes("Full details here."));
+});
+
+test("runTriage with summarize false accepts null summary from model", async () => {
+  const store = createMemoryStore({ settings: { summarize: false, aiModels: "m1" } });
+  const res = await runTriage("a@ex.com", "Sub", "Body", { SETTINGS_STORE: store }, {
+    invokeModel: async () => ({ is_urgent: true, account_type: "WORK", reason: "Urgent", summary: null })
+  });
+  assert.equal(res.summary, "");
+  assert.equal(res._meta.summarized, false);
+});

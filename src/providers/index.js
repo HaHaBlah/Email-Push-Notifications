@@ -71,7 +71,8 @@ export function createModelInvoker(settings = {}, env = {}) {
     apiKey: settings.aiApiKey,
     baseUrl: settings.aiBaseUrl,
     temperature: settings.aiTemperature,
-    maxTokens: settings.aiMaxTokens
+    maxTokens: settings.aiMaxTokens,
+    summarize: settings.summarize !== false
   };
 
   return (runtimeEnv, model, prompt) => provider.invoke(runtimeEnv || env, model, prompt, options);

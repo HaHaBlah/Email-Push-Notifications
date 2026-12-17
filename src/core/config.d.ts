@@ -14,8 +14,20 @@ export declare const TRIAGE_SCHEMA: {
   additionalProperties: boolean;
 };
 
+export declare const TRIAGE_SCHEMA_NO_SUMMARY: {
+  type: "object";
+  properties: {
+    is_urgent: { type: "boolean"; description: string };
+    account_type: { type: "string"; enum: string[]; description: string };
+    reason: { type: "string"; description: string };
+  };
+  required: string[];
+  additionalProperties: boolean;
+};
+
 export declare const getOrInitToken: ConfigModule["getOrInitToken"];
 export declare const rotateToken: ConfigModule["rotateToken"];
 export declare const getConfiguredModels: ConfigModule["getConfiguredModels"];
 export declare const parseModelList: ConfigModule["parseModelList"];
+export declare const getTriageSchema: ConfigModule["getTriageSchema"];
 export type _ConfigEnv = Env;

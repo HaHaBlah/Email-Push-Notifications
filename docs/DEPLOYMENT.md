@@ -123,7 +123,7 @@ Configure one or more targets (including multiple targets of the same type) in `
 - **Cloudflare Workers Observability:** [`wrangler.jsonc`](../wrangler.jsonc) enables `"observability": { "enabled": true }` for request traces and Worker logs in the Cloudflare Dashboard.
 - **Live log tailing:** Stream real-time production errors and `console.log` events with `npm run tail` (`wrangler tail`).
 - **Failure push alerts:** When `notifyOnError` is enabled (the default), unhandled errors in `email()` or `POST /inbound/email` trigger `notifyFailure()` to alert configured targets (`Email Triage Failed`).
-- **Structured triage telemetry:** Triage responses include `_meta` (`model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `fallbackAttempts`, `durationMs`, and `dispatch` status counts).
+- **Structured triage telemetry:** Triage responses include `_meta` (`model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, and `dispatch` status counts).
 
 ---
 
