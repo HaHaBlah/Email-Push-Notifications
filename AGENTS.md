@@ -15,15 +15,21 @@ AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated agains
 - **Always keep `docs/ARCHITECTURE.md` continually updated:** Whenever you add, move, rename, or modify modules, entry points, bindings, storage adapters, routes, AI providers, notification channels, or triage pipeline behavior, update `docs/ARCHITECTURE.md` in the same task/commit so it remains an accurate technical reference.
 - **Keep supporting docs in sync:**
   - Update `docs/API.md` when HTTP endpoints, auth tokens/headers, or request/response schemas change.
-  - Update `docs/DEPLOYMENT.md` and `README.md` when setup, environment variables, bindings, or deployment behavior change.
-  - Update `docs/CONTRIBUTING.md` if CI, lint rules, or contribution workflows change.
+  - Update `docs/DEPLOYMENT.md` and `README.md` when setup, environment variables, bindings, observability, rollback, or deployment behavior change.
+  - Update `docs/CONTRIBUTING.md`, `docs/CODE_REVIEW.md`, or `REVIEW.md` when CI, lint rules, risk tiers, review invariants, or contribution workflows change.
   - Update `docs/PLAN.md` checkboxes as phase tasks are completed.
-- **Doc placement:** Keep `README.md` and `AGENTS.md` at the repository root and place all other project documentation inside `docs/`. Do not invent undocumented behavior in docs—verify against the code.
+- **Doc placement:** Keep `README.md`, `AGENTS.md`, and `REVIEW.md` at the repository root; place GitHub community health, templates, and CI workflows (`CODEOWNERS`, `SECURITY.md`, `PULL_REQUEST_TEMPLATE.md`, `ISSUE_TEMPLATE/`, `workflows/`) under `.github/`; place all other project documentation inside `docs/`. Do not invent undocumented behavior in docs—verify against the code.
+
+## Review & verification workflow
+- **Independent review pass (creator ≠ reviewer):** Never rely solely on the authoring session to review its own diff. Before committing or declaring work ready for review, run an independent clean-context review (separate session or read-only review subagent) against `REVIEW.md` and `docs/CODE_REVIEW.md`.
+- **Risk tiers:** Classify changes using the Tier 0 / Tier 1 / Tier 2 matrix in `REVIEW.md`. Tier 2 changes (auth, ingest, config/store, bindings, dependencies, CI, governance) require explicit maintainer review (`@HaHaBlah`) and a rollback plan.
+- **Evidence-based handoff:** Ground every final summary and PR description in verified command output (`npm run check` counts/results), tests added or updated in `test/`, and docs kept in sync.
+- **Incident-to-rule loop:** When fixing an escaped bug or regression, add an offline regression test in `test/` and, if it represents a recurring failure class, add a concise check to the Learned Rules section of `REVIEW.md`.
 
 ## Autonomous execution workflow
 - Work through an entire Phase from `docs/PLAN.md` in a single session without stopping between tasks unless blocked by a missing requirement or denied permission.
 - For each task in the active phase: write/update tests, implement the code, update affected docs (`docs/ARCHITECTURE.md`, etc.), run `npm run check`, and fix any failures immediately.
-- Once all tasks in the phase pass `npm run check`, update `docs/PLAN.md` checkboxes and `README.md` / `docs/` if setup or architecture changed, create a local git commit (`git add -A && git commit -m "<phase summary>"`), and present a concise summary of changes and test results.
+- Once all tasks in the phase pass `npm run check`, run an independent clean-context review pass against `REVIEW.md`, update `docs/PLAN.md` checkboxes and affected docs (`README.md` / `docs/`), create a local git commit (`git add -A && git commit -m "<phase summary>"`), and present a concise, evidence-backed summary of changes and test results.
 
 ## Hard rules
 - Keep the web UI minimal while the backend is still incomplete and undergoing testing: UI work is intentionally deferred for now, so keep `/settings` as a minimal single-page test harness (no top nav bar or UI polish/bloat) solely to enable backend testing.

@@ -16,6 +16,8 @@ Protected endpoints accept credentials via any of three locations (checked in or
 
 If `ADMIN_TOKEN` or `INGEST_TOKEN` is not configured in environment variables/secrets, `getOrInitToken()` auto-generates a UUID on first request and persists it in `SETTINGS_KV` / `SETTINGS_STORE`.
 
+> **Security recommendation:** Prefer `Authorization: Bearer <TOKEN>` or `X-Admin-Token` / `X-Ingest-Token` headers over `?token=` query parameters for programmatic and webhook clients so credentials are not recorded in URL access logs or browser history.
+
 ---
 
 ## Public Discovery & Health Endpoints
@@ -54,11 +56,11 @@ All `/settings*` routes require `ADMIN_TOKEN`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/settings` | Returns the single-page HTML Settings UI (default) or JSON settings + `_meta.ingestToken` when `Accept: application/json` is sent |
-| `POST` | `/settings` | Partial merge update of settings (`rules` and `notificationTargets` are normalized and persisted) |
+| `POST` | `/settings` | Partial merge update of settings (`rules` and `notificationTargets` are normalized and persisted); returns `{ success: true, settings }` |
 | `GET` | `/settings/export` | Downloads full settings JSON (`Content-Disposition: attachment; filename="email-triage-settings.json"`) |
-| `POST` | `/settings/import` | Merges/saves an exported settings JSON payload |
-| `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS`. Pass `{ "keepTargets": true }` to preserve `notificationTargets` |
-| `POST` | `/settings/rotate-token` | Rotates `"INGEST_TOKEN"` (default) or `"ADMIN_TOKEN"` (`{ "key": "ADMIN_TOKEN" }`) in the store and returns `{ success, key, token }` |
+| `POST` | `/settings/import` | Merges/saves an exported settings JSON payload; returns `{ success: true, settings }` |
+| `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS` (`{ "keepTargets": true }` preserves `notificationTargets`); returns `{ success: true, settings }` |
+| `POST` | `/settings/rotate-token` | Rotates `"INGEST_TOKEN"` (default) or `"ADMIN_TOKEN"` (`{ "key": "ADMIN_TOKEN" }`) in the store and returns `{ success, key, token }`. Note: if `ADMIN_TOKEN` or `INGEST_TOKEN` is pinned in `env` / Worker secrets, `getOrInitToken()` returns `env[key]` first—rotate pinned secrets via `npx wrangler secret put`. |
 
 ---
 
@@ -83,7 +85,7 @@ Sends a test notification using an unsaved target configuration object in the re
 
 ### `GET` or `POST /test/notify/:targetId`
 Sends a test notification to a saved target matched by `target.id` or `target.type`.
-- Returns `200` on success, `404` if not found, or `502` on delivery error.
+- Returns `{ "targetId": "...", "status": "sent", "message": "Test notification sent successfully", "result": ... }` (`200`), `404` (`{ "targetId": "...", "status": "error", "message": "Target not found: ..." }`), or `502` on delivery error.
 
 ### `POST /test/telegram/chats`
 Calls Telegram's `getUpdates` API with `{ "botToken": "..." }` to discover recent `chatId` values.
@@ -117,4 +119,27 @@ Calls Telegram's `getUpdates` API with `{ "botToken": "..." }` to discover recen
     }
   }
 }
+```
+
+---
+
+## Sanitized `curl` Examples
+
+```bash
+# 1. Read saved settings JSON (using header auth)
+curl -sS https://your-worker.workers.dev/settings \
+  -H "Accept: application/json" \
+  -H "X-Admin-Token: test-admin-token"
+
+# 2. Dry-run pre-rules + AI triage without sending notifications
+curl -sS -X POST https://your-worker.workers.dev/test/ai \
+  -H "Authorization: Bearer test-admin-token" \
+  -H "Content-Type: application/json" \
+  -d '{"sender":"billing@example.com","subject":"Action required today","body":"Please confirm before 5pm."}'
+
+# 3. Send a JSON payload to the webhook ingest route
+curl -sS -X POST https://your-worker.workers.dev/inbound/email \
+  -H "X-Ingest-Token: test-ingest-token" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"alice@example.com","subject":"Urgent follow-up","text":"Can you review the contract?"}'
 ```

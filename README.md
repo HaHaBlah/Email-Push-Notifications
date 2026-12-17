@@ -89,13 +89,17 @@ Protected endpoints accept `?token=ADMIN_TOKEN`, `Authorization: Bearer ADMIN_TO
 
 ## Documentation
 
-- [Technical Architecture](docs/ARCHITECTURE.md) — module layout, pipeline flow, providers, notifiers, and storage abstractions.
-- [HTTP API & Webhook Reference](docs/API.md) — auth tokens, ingest payloads, settings endpoints, and diagnostic routes.
-- [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, and channels.
+- [Technical Architecture](docs/ARCHITECTURE.md) — module layout, pipeline flow, security boundaries/invariants, providers, notifiers, and storage abstractions.
+- [HTTP API & Webhook Reference](docs/API.md) — auth tokens/headers, ingest payloads, settings endpoints, diagnostic routes, and `curl` examples.
+- [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, observability, and rollback.
+- [Code Review Guide](docs/CODE_REVIEW.md) — risk tiers, shift-left verification pipeline, evidence packets, and Conventional Comments.
+- [Contributing Guide](docs/CONTRIBUTING.md) — GitHub workflow, AI-assisted contribution standards, coding rules, and testing requirements.
 - [Project Plan](docs/PLAN.md) — product requirements and phase checklists.
+- [Automated Review Guidelines](REVIEW.md) — machine-readable invariants and skip rules for clean-context reviews.
+- [Security Policy](.github/SECURITY.md) — private vulnerability disclosure and token/prompt security model.
 
 ## Contributing
 
-Contributions are welcome! Please read the [Contributing Guide](docs/CONTRIBUTING.md) for GitHub workflow, PR/CI expectations, coding style rules, and testing guidelines before opening a pull request.
+Contributions are welcome! Please read the [Contributing Guide](docs/CONTRIBUTING.md), [Code Review Guide](docs/CODE_REVIEW.md), and [Security Policy](.github/SECURITY.md) before opening a pull request.
 
-**AI Coding Agents:** Please read [AGENTS.md](AGENTS.md) first for project rules, autonomous execution workflow, and documentation maintenance requirements (including keeping [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) continually updated).
+**AI Coding Agents:** Read [AGENTS.md](AGENTS.md) for project rules and workflow requirements, and [REVIEW.md](REVIEW.md) for independent clean-context review checks and invariants.

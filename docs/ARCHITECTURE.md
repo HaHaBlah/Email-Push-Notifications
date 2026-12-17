@@ -150,9 +150,33 @@ All LLM outputs pass through `parseModelJson()` (`src/providers/utils.js`), whic
 
 ---
 
-## 8. Quality Gates & Testing Strategy
+## 8. Security Boundaries & Core Invariants
 
-- **`npm run lint` (`eslint.config.js`):** Enforces ESM globals, `local/no-comments` (no comments in JS files to improve AI performance), `no-unused-vars` (allowing `_` prefix), and warns when source/test files exceed 250 non-blank lines.
-- **`npm run typecheck`:** Runs `wrangler types && tsc --noEmit` across `src/**/*` using JSDoc/`checkJs` and `.d.ts` files.
-- **`npm test`:** Runs `node --test` over `test/*.test.js` using synthetic emails, in-memory stores (`createMemoryStore`), and mocked `fetch` / `env.AI` bindings (no live external API calls).
-- **`npm run check`:** Runs lint, typecheck, and unit tests sequentially (also enforced in GitHub Actions via `.github/workflows/ci.yml`).
+### Trust Boundaries
+- **Capability token boundaries:** `ADMIN_TOKEN` gates `/settings*` and `/test/*`; `INGEST_TOKEN` gates `POST /inbound/email` (`verifyToken()` in `src/routes/auth.js`). Unauthenticated public access is limited to `GET /`, `GET /providers`, and `GET /notifiers`.
+- **Environment secret precedence:** `getOrInitToken()` (`src/core/config.js`) returns `env[key]` before checking `SETTINGS_KV` / `SETTINGS_STORE`, so env-pinned secrets override KV-stored or rotated tokens.
+- **Untrusted inbound surface:** Raw MIME, HTML, and webhook JSON payloads from external senders are normalized by `parseEmail()` before prompt interpolation; deterministic `neverUrgentSenders` and `ignoreKeywords` rules run prior to AI invocation.
+- **Runtime portability boundary:** Modules under `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` avoid Cloudflare-only globals so `src/server.js` (Node.js) and `src/worker.js` (Cloudflare Workers) share identical behavior.
+
+### Core Invariants & Failure Modes
+| Component | Invariant / Failure Behavior |
+|-----------|------------------------------|
+| `evaluatePreRules()` (`src/core/rules.js`) | Enforces strict precedence: `neverUrgentSenders` > `ignoreKeywords` > `alwaysUrgentSenders` > `urgentKeywords`. |
+| `shouldSuppressForQuietHours()` (`src/core/rules.js`) | Suppresses AI-classified urgent alerts in `[start, end)`; overrides only for `source === "rule"` when `allowPriorityRules !== false`. |
+| `runTriage()` (`src/core/triage.js`) | Validates `TRIAGE_SCHEMA` fields and `VALID_ACCOUNT_TYPES`, tries configured models sequentially, and throws an aggregated error if all models fail. |
+| `dispatchNotifications()` (`src/core/settings.js`) | Executes enabled matching targets concurrently via `Promise.allSettled()` so one failing channel cannot block others. |
+| `notifyFailure()` (`src/routes/inbound.js`, `src/worker.js`) | Secondary alert dispatch is wrapped in `try/catch` so notification errors do not mask the underlying triage failure. |
+
+---
+
+## 9. Quality Gates, Code Review & Testing Strategy
+
+Verification follows a three-layer shift-left model (see [`docs/CODE_REVIEW.md`](./CODE_REVIEW.md) and [`REVIEW.md`](../REVIEW.md)):
+
+- **Layer 1 — Deterministic Automated Gates (`npm run check`):**
+  - **`npm run lint` (`eslint.config.js`):** Enforces ESM globals, `local/no-comments` (no comments in JS files to improve AI performance), `no-unused-vars` (`_` prefix), and warns when source/test files exceed 250 non-blank lines.
+  - **`npm run typecheck`:** Runs `wrangler types && tsc --noEmit` across `src/**/*` using `.d.ts` files (`checkJs: true`).
+  - **`npm test`:** Runs `node --test` over `test/*.test.js` using synthetic emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` bindings (zero live network calls).
+  - Enforced on every push and PR via [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+- **Layer 2 — Independent Clean-Context Review ([`REVIEW.md`](../REVIEW.md)):** A separate session or read-only reviewer verifies invariants, portability, doc sync, and filters false positives before merge.
+- **Layer 3 — Risk-Tiered Human Review ([`docs/CODE_REVIEW.md`](./CODE_REVIEW.md) & [`.github/CODEOWNERS`](../.github/CODEOWNERS)):** Routes Tier 2 high-risk paths (auth, ingest, config, store, bindings, CI, governance) to mandatory maintainer approval and rollback verification.
