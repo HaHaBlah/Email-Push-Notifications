@@ -3,8 +3,14 @@
 `outlook-email-pushover` is an AI-powered email triage service built around a platform-agnostic JavaScript core (`src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, `src/ui/`). It runs natively on **Cloudflare Workers** (`src/worker.js`) and can also be self-hosted on **Node.js** (`src/server.js`) without Cloudflare bindings.
 
 > **Maintenance rule:** Keep this document up to date whenever modules, bindings, routes, providers, notifiers, storage behavior, or pipeline stages change.
+>
+> **Document structure:**
+> - **Part I (Sections 1–9)** documents the **currently implemented** v1 codebase—every symbol, path, and behavior below is verified against `src/`.
+> - **Part II (Sections 10–14)** specifies the **target extensible framework architecture (planned for Phases 5+)** designed to support personal web deploys, mobile apps with local models, and multi-tenant organization services from one shared core.
 
 ---
+
+# Part I — Current Implementation (v1 Baseline)
 
 ## 1. High-Level Pipeline
 
@@ -180,3 +186,176 @@ Verification follows a three-layer shift-left model (see [`docs/CODE_REVIEW.md`]
   - Enforced on every push and PR via [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 - **Layer 2 — Independent Clean-Context Review ([`REVIEW.md`](../REVIEW.md)):** A separate session or read-only reviewer verifies invariants, portability, doc sync, and filters false positives before merge.
 - **Layer 3 — Risk-Tiered Human Review ([`docs/CODE_REVIEW.md`](./CODE_REVIEW.md) & [`.github/CODEOWNERS`](../.github/CODEOWNERS)):** Routes Tier 2 high-risk paths (auth, ingest, config, store, bindings, CI, governance) to mandatory maintainer approval and rollback verification.
+
+---
+
+# Part II — Target Extensible Framework Architecture (Planned — Phases 5+)
+
+> **Status notice:** Everything in Part II describes the **planned target architecture** for Phases 5–8 in [`docs/PLAN.md`](./PLAN.md). Interfaces and adapters listed here (`EmailSource`, `PromptProfile`, `SecretVault`, `TenantContext`, Vercel/Upstash/OAuth/mobile/SaaS adapters) are **not yet implemented** in `src/`.
+
+To support a **Personal Website**, a **Mobile App (with local/self-hosted models)**, and an **Organization SaaS** without duplicating triage logic, the framework evolves toward a **hexagonal (ports-and-adapters) architecture** around a zero-I/O, runtime-agnostic pure-JS core.
+
+---
+
+## 10. Hexagonal Architecture Overview
+
+```mermaid
+flowchart TD
+    subgraph Sources["Inbound EmailSource Ports"]
+        S1["Cloudflare Email Routing (Implemented)"]
+        S2["HTTP Webhooks (Implemented)"]
+        S3["Gmail OAuth + PubSub/History (Planned)"]
+        S4["Microsoft Graph OAuth + Delta/Webhook (Planned)"]
+        S5["JMAP / IMAP IDLE (Planned)"]
+    end
+
+    subgraph Core["Pure-JS Framework Core (Zero Platform Globals)"]
+        C1["Normalizer -> Canonical EmailEnvelope"]
+        C2["Deduplicator (tenantId + accountId + messageId)"]
+        C3["Deterministic Pre-Rules"]
+        C4["PromptProfile Composer (Categorized & Priority-Merged)"]
+        C5["Model Cascade (Local Decision -> Local LLM -> Cloud LLM)"]
+        C6["Quiet Hours & Priority Router"]
+        C7["Lifecycle Hooks (beforeRules / afterTriage / beforeNotify)"]
+        C1 --> C2 --> C3 --> C4 --> C5 --> C6 --> C7
+        C3 -->|Rule matched| C6
+    end
+
+    subgraph Ports["Cross-Cutting Ports"]
+        P1["StateStore (KV / Upstash / SQLite-D1 / Postgres / File)"]
+        P2["SecretVault (Env / KV / OS Keychain / KMS)"]
+        P3["TenantContext (default | orgId/userId)"]
+        P4["AuthProvider (Capability Token | Passkey | OIDC/SSO)"]
+    end
+
+    subgraph Channels["Outbound NotificationChannel Ports"]
+        N1["External Push (ntfy, Pushover, Telegram, Bark, Gotify, Pushbullet, Discord, Slack, Webhook)"]
+        N2["Native Mobile Local Notifications (iOS UNUserNotificationCenter / Android)"]
+        N3["Mobile Push Gateways (APNs / FCM) & Web Push"]
+    end
+
+    Sources --> C1
+    Core <--> Ports
+    C7 --> Channels
+```
+
+---
+
+## 11. Core Engine & Categorized Prompt Composition
+
+### 11.1 Canonical `EmailEnvelope` (Planned)
+All inbound adapters (`EmailSource`) normalize incoming mail into a single runtime-agnostic `EmailEnvelope` before entering the triage pipeline:
+
+- **Identity & threading:** `id`, `messageId`, `threadId`, `inReplyTo`, `sourceId`, `accountId`
+- **Participants & metadata:** `from`, `to`, `cc`, `replyTo`, `subject`, `date`, `labels`, `headers`
+- **Content:** `bodyText`, `bodyHtml` (sanitized/stripped on demand), `attachmentsMeta` (names/MIME types only—no raw binary passed to prompts by default)
+
+### 11.2 Categorized & Priority-Driven Prompt Composition (`PromptProfile`) (Planned)
+Instead of exposing a single monolithic `urgencyPrompt` string to end users, the framework exposes **structured categories and priority tiers** that compile internally into one prompt (or label set for decision models):
+
+| Field | Purpose |
+|-------|---------|
+| `id` | Stable slug (e.g., `critical_security`, `work_blocker`, `personal_reply`, `newsletter_noise`) |
+| `label` | User-facing category name |
+| `priority` | Numeric/enum tier (`0` Ignore, `1` Low/Digest, `2` Normal/Work, `3` Critical/Immediate) |
+| `notify` | Policy (`always`, `if_urgent`, `never`) |
+| `promptGuidance` | User-editable criteria and examples for this category |
+| `quietHoursOverride` | Whether matches in this category bypass quiet hours |
+| `targetFilter` | Optional channel/target IDs or notification sound/priority overrides |
+
+**Internal Compilation (`composePrompt(profile, email, settings)`):**
+1. Merges enabled categories ordered by `priority` (highest first, `priority: 0` compiled as explicit negative exclusions) into a single deterministic instruction block.
+2. Enforces a unified output contract (`is_urgent`, `priority`, `category_id`, `account_type`, `confidence`, `reason`, `summary`) so downstream routing can dispatch per category/priority rather than relying on a single boolean.
+3. **Backward compatibility:** If a power user sets a raw `urgencyPrompt` override, `composePrompt()` falls back to legacy template interpolation (`{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}`).
+4. **Decision-model projection:** For non-generative local classifiers that cannot follow long natural-language instructions, `PromptProfile` projects to discrete category labels, keyword priors, and per-category confidence thresholds.
+
+### 11.3 Lifecycle Hooks & Middleware (Planned)
+Host applications register lightweight hooks around `runTriage()` without forking core code:
+- `beforeRules(ctx, envelope)` — custom enrichment, sender directory lookup, or PII redaction
+- `beforeModel(ctx, envelope, prompt)` — quota enforcement, caching, or token-budget checks
+- `afterTriage(ctx, envelope, result)` — metrics, structured audit logs, or SaaS billing events
+- `beforeNotify(ctx, envelope, result, targets)` — per-user/org suppression, digest batching, or channel overrides
+- `onError(ctx, envelope, err)` — custom telemetry and failure alerts
+
+---
+
+## 12. Pluggable Port Contracts
+
+### 12.1 `EmailSource` (Inbound & Sync Connectors)
+Supporting direct email sign-in alongside forwarding requires separating **push ingest** from **stateful sync**:
+
+| Source Type | Mechanism | Best Fit | Key Constraints |
+|-------------|-----------|----------|-----------------|
+| **Cloudflare Email Routing** *(Implemented)* | Native `email()` Worker handler | Personal web on Cloudflare with custom domain | Requires domain DNS on Cloudflare |
+| **HTTP Webhooks** *(Implemented)* | `POST /inbound/email` (CloudMailin, Resend, Mailgun, raw MIME) | Zero-domain serverless deploys | Requires user to set up forwarding rule or inbound address |
+| **Microsoft Graph API** *(Planned)* | OAuth 2.0 (`Mail.Read`, `offline_access`) + Change Notification webhooks / `/delta` sync | Outlook.com, Hotmail, Microsoft 365 (Personal, Mobile, Org) | Azure App Registration; webhook subscriptions expire and must be renewed via cron/scheduler |
+| **Gmail API** *(Planned)* | OAuth 2.0 (`gmail.readonly`) + Cloud Pub/Sub `users.watch` or `history.list` | Gmail & Google Workspace | Restricted scope triggers **Google OAuth Verification + annual CASA Tier 2 audit** if user mail passes through a remote server (exempt only for Google Cloud Testing mode `<= 100` users, pure on-device processing with no remote server, or Google Workspace Internal org-only apps) |
+| **JMAP** *(Planned)* | Stateless HTTPS JSON + EventSource/Push (RFC 8620/8621) | Fastmail, Stalwart, modern self-hosted mail | Very serverless-friendly; limited to JMAP-capable providers |
+| **IMAP / IMAP IDLE + XOAUTH2** *(Planned)* | Persistent TCP/TLS socket or periodic `UID` sync | iCloud, Yahoo, Proton Bridge, generic IMAP, mobile background | Not suitable for stateless short-lived serverless functions; requires Node/Docker worker or mobile background task |
+| **Unified Mail Aggregators** *(Planned)* | Optional adapter (e.g., Aurinko, Nylas, Unipile) | Org SaaS wanting fast multi-provider launch | Per-mailbox third-party cost; vendor manages provider sync edge cases |
+
+**Sync & Idempotency Ports:**
+- `SyncCursorStore` tracks provider watermarks (`historyId`, `deltaLink`, `uidValidity`/`lastUid`, JMAP `state`).
+- `DedupeStore` records `(tenantId, accountId, messageId)` with TTL so webhook retries, overlapping poll cycles, and forwarding loops never send duplicate notifications.
+
+### 12.2 `ModelProvider` & Local Inference Cascade (Planned)
+Extend `PROVIDER_CATALOG` (`src/providers/index.js`) so a provider can declare `kind: "llm" | "decision"` and support multi-stage cascades:
+
+- **Generative LLMs:** Cloud APIs (`cloudflare`, `openai`, `anthropic`, `gemini`) and local/self-hosted LLM runtimes (`ollama`, `llama.cpp`, `mlc-llm`, Apple Foundation Models / Android AICore bridges via OpenAI-compatible or native host adapter).
+- **Decision / Classification Models:** Fast, zero-token models returning `{ label, score, scoresByCategory }`—including `@cf/cloudflare/clef` (edge), `onnxruntime` / `transformers.js` (Node/Web/Mobile), Apple `CoreML`, and Android `LiteRT` / `MediaPipe`.
+- **Two-Stage Cascade:** Run a local decision model first (milliseconds, $0, offline-capable). If confidence falls inside `[lowThreshold, highThreshold]`—or matches an escalated category—fall back to a local or cloud LLM.
+
+### 12.3 `NotificationChannel` (Planned Extensions)
+Keep the existing 9 external push channels in `NOTIFIER_REGISTRY` (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`) and add:
+- `local-mobile`: Host-injected bridge invoking iOS `UNUserNotificationCenter` or Android `NotificationManager` directly when triage runs on-device.
+- `apns` / `fcm`: Direct mobile app push delivery when triage runs on a backend server (Personal Cloud Relay or Organization SaaS).
+- `web-push`: Optional VAPID Web Push for browser/PWA notifications.
+
+### 12.4 `StateStore`, `SecretVault` & `TenantContext` (Planned)
+- **`TenantContext`:** `{ orgId, userId, accountId }` passed explicitly through core calls, defaulting to `"default"` in single-user mode so personal deployments pay zero complexity overhead.
+- **`StateStore` adapters:**
+  - *Implemented:* `SETTINGS_KV` (Cloudflare KV), `createFileStore` (Node JSON), `createMemoryStore` (tests/ephemeral).
+  - *Planned:* `createUpstashStore` (HTTP Redis for Vercel/serverless), `createSqlStore` (Cloudflare D1, SQLite for Docker/mobile, PostgreSQL for Org SaaS).
+- **`SecretVault`:** Dedicated port for OAuth refresh tokens, provider API keys, and channel secrets (`env`/KV for personal web, iOS Keychain / Android Keystore on mobile, KMS envelope encryption in Org SaaS).
+
+### 12.5 `RuntimeHost` & Quick-Deploy Matrix
+
+| Hoster / Runtime | Quick-Deploy Mechanism | State & Scheduler | Inbound & AI Fit | Key Trade-offs |
+|------------------|------------------------|-------------------|------------------|----------------|
+| **Cloudflare Workers** *(Implemented)* | Deploy to Cloudflare Button (`wrangler.jsonc`) | `SETTINGS_KV` *(implemented)*; D1 / Cron Triggers / Queues *(planned)* | Native `email()` routing + Webhooks + Workers AI | Strongest $0 all-in-one tier; 10–30s CPU/subrequest limits on Free plan |
+| **Vercel** *(Planned)* | Deploy to Vercel Button + Upstash Marketplace integration | Upstash Redis (HTTP) + Vercel Cron | HTTP Webhooks, OAuth webhook push (`Gmail Pub/Sub`, `MS Graph`), JMAP | **No native SMTP/email routing**; **Hobby Cron limited to 1x/day** (sub-daily polling requires Pro, QStash, or external cron); no free built-in LLM |
+| **Deno Deploy / Netlify** *(Planned)* | Deploy Button / Git template (`fetch` handler reuse) | Deno KV / Netlify Blobs + Cron/Scheduled Functions | HTTP Webhooks + OAuth push webhooks | Zero-boilerplate Web `Request`/`Response` reuse; no native SMTP |
+| **Railway / Render / Fly.io / Docker** *(Planned)* | One-click template / `Dockerfile` (`src/server.js`) | SQLite volume or managed Postgres | Webhooks, OAuth polling, **persistent IMAP IDLE**, local Ollama / ONNX sidecar | Easiest non-serverless path for IMAP IDLE and self-hosted local models; free tiers are limited or sleep when idle |
+
+---
+
+## 13. Target Product Topologies (3 Environments)
+
+### 13.1 Product 1 — Personal Website (Cloud Quick-Deploy or Self-Hosted)
+- **Topology:** Single-tenant (`TenantContext = "default"`), capability-token or passkey auth, minimal or upgraded web UI.
+- **Ingest:** Cloudflare Email Routing, CloudMailin/Resend webhooks, JMAP, or user-supplied BYO-OAuth credentials (keeping Google Cloud project in personal/Testing mode).
+- **Inference & Delivery:** Cloudflare Workers AI, BYO cloud API key, or self-hosted Ollama → external push (`ntfy`, Pushover, Telegram, etc.).
+
+### 13.2 Product 2 — Mobile App (iOS / Android)
+- **Topology:** Consumes the pure-JS core inside the app runtime (e.g., React Native / Capacitor / embedded JS bridge) backed by local SQLite (`StateStore`) and OS Keychain/Keystore (`SecretVault`).
+- **Ingest (2 modes):**
+  1. *Fully On-Device Sync:* App holds user OAuth/IMAP/JMAP tokens locally and runs periodic background sync (`BGAppRefreshTask` on iOS, `WorkManager` on Android). Keeping Gmail OAuth tokens and email bodies strictly on-device avoids operating a remote server that processes user mail.
+  2. *Silent-Push Wakeup Relay (for near-real-time iOS/Android):* Lightweight stateless relay receives a Gmail Pub/Sub or MS Graph ping (metadata only, no mail storage) and sends a silent APNs/FCM wakeup so the app fetches and triages the email locally.
+- **Inference & Delivery:** Local decision model (`CoreML` / `LiteRT` / `ONNX`) → local quantized LLM (`llama.cpp` / `MLC-LLM`) or user's self-hosted Ollama over Tailscale/VPN, with optional cloud fallback → `local-mobile` OS notifications mapped to priority channels/sounds.
+
+### 13.3 Product 3 — Organization / Multi-Tenant Service
+- **Topology:** Horizontally scaled backend (Node.js/Docker workers or edge API + background job queue) with PostgreSQL (`StateStore`), Redis (`DedupeStore` + rate limiting), and KMS (`SecretVault`).
+- **Auth & Governance:** OIDC/SAML SSO (`AuthProvider`), RBAC (`org_admin`, `member`), and hierarchical `PromptProfile` merging (`orgLockedPolicies` + `orgDefaults` + `userOverrides`).
+- **Ingest & Compliance:** Enterprise Microsoft 365 tenant consent (`Mail.Read` / Exchange transport rule) or Google Workspace Internal / CASA Tier 2 verified app; structured audit logs (`afterTriage` hook) and metering; delivery to Slack, Microsoft Teams, webhooks, or managed mobile APNs/FCM.
+
+---
+
+## 14. Repository & Packaging Strategy
+
+Should the three products live in separate GitHub repositories? **Yes—with this repository acting as the shared framework core and reference personal web deployment:**
+
+| Artifact | Recommended Repo | Rationale |
+|----------|------------------|-----------|
+| **Framework Core + Reference Personal Website/Server** | **This repository** (evolving `src/core/`, `src/providers/`, `src/notifiers/` into a clean, exportable package boundary such as `@email-triage/core` alongside `src/worker.js`, `src/server.js`, and quick-deploy host adapters) | Keeps core triage logic, prompt composer, schemas, providers, notifiers, and automated tests in one versioned source of truth. Quick-deploy templates (Cloudflare, Vercel, Docker) can live here as thin entrypoints unless platform boilerplate diverges. |
+| **Mobile App (iOS / Android)** | **Separate GitHub repository** (consumes the core package via npm/GitHub Packages/submodule) | Native mobile builds require Xcode/Gradle, CocoaPods, store metadata, signing certificates, native ONNX/CoreML/LiteRT bindings, and independent App Store / Play Store release cadences that would bloat this repo's CI (`npm run check`). |
+| **Organization SaaS Platform** | **Separate (typically private) GitHub repository** (consumes the core package) | SaaS adds multi-tenant DB migrations, billing, SAML/OIDC SSO, KMS secrets, compliance/CASA audit boundaries, and proprietary org dashboards that have different security, licensing, and deployment lifecycles from an open-source personal tool. |
