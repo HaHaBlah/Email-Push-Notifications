@@ -4,22 +4,21 @@
 Closes #
 
 ## Change Type & Risk Tier
-Select all change types that apply and the highest matching risk tier from [`REVIEW.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md):
+Select all change types and the highest touched **risk tier** from [`REVIEW.md#risk-tiers`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md#risk-tiers) (highest modified path governs the PR):
 
 - [ ] Bug fix (non-breaking)
 - [ ] Feature (non-breaking)
 - [ ] Breaking change (API, schema, bindings, or config)
 - [ ] Documentation / governance only
 
-**Risk tier (highest modified path wins):**
-- [ ] **Tier 0 (Low):** `README.md`, `docs/**` (excluding `AGENTS.md` / `REVIEW.md`), `.github/ISSUE_TEMPLATE/**`, `.github/PULL_REQUEST_TEMPLATE.md`, or test-only additions under `test/`
-- [ ] **Tier 1 (Medium):** `src/app.js`, `src/worker.js`, `src/server.js`, `src/core/parse-email.js`, `src/core/rules.js`, `src/core/triage.js`, `src/providers/**`, `src/notifiers/**`, `src/routes/diagnostics.js`, `src/routes/settings.js`, `src/ui/**`
-- [ ] **Tier 2 (High — requires maintainer approval & rollback plan):** `src/routes/auth.js`, `src/routes/inbound.js`, `src/core/config.js`, `src/core/settings.js`, `src/core/store.js`, `wrangler.jsonc`, `package*.json`, `eslint.config.js`, `tsconfig.json`, `.github/workflows/**`, `.github/CODEOWNERS`, `.github/SECURITY.md`, `AGENTS.md`, `REVIEW.md`
+- [ ] **Tier 0 (Low):** Docs, templates, or test-only additions
+- [ ] **Tier 1 (Medium):** Non-Tier-2 `src/**` or `scripts/**`
+- [ ] **Tier 2 (High — requires `@HaHaBlah` approval & rollback plan):** Auth, ingest, config/settings/store, bindings, build/lint/TS config, CI, or governance (`AGENTS.md`, `REVIEW.md`, `.github/CODEOWNERS`, `.github/SECURITY.md`, `.github/workflows/**`)
 
-## Verification Evidence
-Provide concrete verification output (sanitized — never paste real tokens or private emails):
+## Evidence Packet
+Provide sanitized verification output (synthetic values only — keep real tokens and personal emails out):
 - `npm run check` result (lint, typecheck, `node --test` counts):
-- Unit tests added/updated under `test/`:
+- Offline unit tests added/updated under `test/`:
 - Optional pipeline check (`/test/ai`, `/test/inbound`, or local Node smoke test):
 
 ## Rollback Plan
@@ -28,9 +27,10 @@ Provide concrete verification output (sanitized — never paste real tokens or p
 - Settings / KV or schema compatibility impact:
 
 ## Checklist
-- [ ] `npm run check` passes locally with zero errors (`lint`, `typecheck`, `test`)
-- [ ] No comments in `.js` files (`local/no-comments`) and unused parameters prefixed with `_`
-- [ ] All tests are offline using synthetic emails, `createMemoryStore()`, and mocked `fetch` / `env.AI`
-- [ ] Independent clean-context review pass completed against [`REVIEW.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md) (creator ≠ reviewer)
-- [ ] [`docs/ARCHITECTURE.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/docs/ARCHITECTURE.md) and affected docs (`docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`) updated
-- [ ] No secrets, API keys, `.dev.vars`, or real personal email addresses committed
+- [ ] `npm run check` is **green** (`lint`, `typecheck`, `test`)
+- [ ] Zero JS comments (`local/no-comments`) and unused bindings prefixed with `_`
+- [ ] Tests run 100% **offline** using **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI`
+- [ ] Independent **clean-context review** completed against [`REVIEW.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md)
+- [ ] [`docs/ARCHITECTURE.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/docs/ARCHITECTURE.md) and triggered docs (`docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`, `docs/PLAN.md`) updated
+- [ ] `/settings` UI stays a minimal **single-page harness** (if `src/ui/` changed)
+- [ ] Zero real secrets, `.dev.vars`, or personal PII included
