@@ -1,21 +1,21 @@
 # outlook-email-pushover
 
-AI email triage on Cloudflare Workers (or self-hosted Node.js). Inbound email is parsed, evaluated against deterministic rules and configurable LLM/decision models, and urgent mail triggers mobile push notifications to one or more targets.
+AI email triage on Cloudflare Workers (`src/worker.js`) and standalone Node.js (`src/server.js`). Inbound email is parsed, filtered by deterministic rules, evaluated by configurable AI models, and urgent mail dispatches mobile push notifications to one or more targets.
 
-## How it works
+## How It Works
 
-1. Inbound email arrives via Cloudflare Email Routing (`email` handler) or HTTP webhook (`POST /inbound/email?token=INGEST_TOKEN`, compatible with CloudMailin, Resend Inbound, and raw MIME).
-2. `parseEmail` extracts sender, recipient, subject, and clean text body (MIME, quoted-printable, Base64/Q-encoded headers, HTML stripping, and webhook JSON).
-3. Deterministic pre-triage rules check allowlists, ignore lists, and keyword/regex matches before calling AI, and quiet hours can suppress non-priority alerts.
-4. Remaining emails are evaluated by the selected AI provider (`cloudflare`, `openai`-compatible, `anthropic`, or `gemini`) with automatic model fallback.
-5. Urgent mail dispatches notifications to all enabled matching targets (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, or custom `webhook`).
-6. If triage fails, enabled targets receive a failure alert (configurable).
+1. Email arrives via Cloudflare Email Routing (`email()` handler) or HTTP webhook (`POST /inbound/email`, supporting CloudMailin, Resend Inbound, Mailgun, and raw MIME).
+2. `parseEmail()` decodes MIME, RFC 2047 headers, HTML, and webhook JSON payloads.
+3. Pre-triage rules check sender allow/ignore lists and keyword/regex patterns before calling AI, and quiet hours suppress non-priority alerts on schedule.
+4. Remaining mail runs through the selected AI provider (`cloudflare`, `openai`-compatible, `anthropic`, or `gemini`) with sequential model fallback.
+5. Urgent mail dispatches concurrently (`Promise.allSettled`) to enabled matching targets (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`), with optional AI summarization or full-body formatting.
+6. Unhandled triage failures alert enabled targets when `notifyOnError` is enabled.
 
 ## Quick Deploy
 
-### Zero-GitHub one-command deploy (recommended)
+### Zero-GitHub One-Command Deploy (Recommended)
 
-Deploy straight to your Cloudflare account without a GitHub account or the Cloudflare GitHub App:
+Deploy directly to Cloudflare with no GitHub account or Cloudflare GitHub App required:
 
 ```bash
 npx --yes github:HaHaBlah/Email-Push-Notifications
@@ -28,100 +28,49 @@ npm install
 npm run quick-deploy
 ```
 
-This logs into Cloudflare directly via Wrangler OAuth, deploys the Worker (auto-provisioning `SETTINGS_KV` and `AI`), generates any missing `ADMIN_TOKEN` and `INGEST_TOKEN` secrets, and prints your ready-to-open Settings UI and Webhook Ingest URLs.
+This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, creates any missing `ADMIN_TOKEN` / `INGEST_TOKEN` secrets while preserving existing ones, and prints your Settings UI and Webhook Ingest URLs.
 
-### One-click button (requires GitHub)
+### One-Click Button (Requires GitHub)
 
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HaHaBlah/Email-Push-Notifications)
 
-> If clicking the button shows `"Your GitHub authorization has expired"`, either uninstall **Cloudflare Workers and Pages** under **GitHub → Settings → Applications → Installed GitHub Apps** and retry, or use the zero-GitHub `npx` / `npm run quick-deploy` command above.
+> If clicking the button reports `"Your GitHub authorization has expired"`, uninstall **Cloudflare Workers and Pages** under **GitHub → Settings → Applications → Installed GitHub Apps** and retry, or use the zero-GitHub `npx` / `npm run quick-deploy` flow above.
 
 ## Setup
 
-### Option A: Zero-domain (`workers.dev` + HTTP webhook ingest)
+- **Zero-domain (`workers.dev` + HTTP webhook):** Deploy with `npm run quick-deploy` or `npm run deploy`, open `/settings?token=YOUR_ADMIN_TOKEN`, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
+- **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
+- **Self-hosted Node.js:** Call `startNodeServer({ port: 8787, dataFile: "./data/settings.json", env })` from `src/server.js` using `openai` (OpenAI, OpenRouter, Groq, Ollama), `anthropic`, or `gemini` (no Cloudflare bindings required).
 
-1. **Fork/clone this repo** and run `npm install`.
-2. **Deploy**:
-   ```bash
-   npm run deploy
-   ```
-3. **Set secrets** (optional — `ADMIN_TOKEN` and `INGEST_TOKEN` auto-generate in `SETTINGS_KV` on first request if unset):
-   ```bash
-   npx wrangler secret put ADMIN_TOKEN
-   npx wrangler secret put INGEST_TOKEN
-   ```
-4. **Open Settings UI** at `https://your-worker.your-subdomain.workers.dev/settings?token=YOUR_ADMIN_TOKEN`, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
+See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for CLI flags, environment variables, channel setup gotchas, observability, and rollback steps.
 
-### Option B: Custom domain (Cloudflare Email Routing)
+## Settings UI & Verification
 
-1. Add your domain to Cloudflare and enable **Email Routing**.
-2. Route your custom address (or catch-all) to this Worker.
-3. Deploy and configure targets in `/settings?token=YOUR_ADMIN_TOKEN`.
+Open `/settings?token=YOUR_ADMIN_TOKEN` to configure AI provider/models, sensitivity, temperature, body limits, pre-rules, quiet hours, the urgency prompt (`{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}`), `summarize` toggle, notification targets (`accountTypes` filtering + Telegram chat discovery), and config export/import/reset, as well as inline pipeline tests (`/test/inbound`, `/test/ai`, `/test/notify`).
 
-### Option C: Self-hosted Node.js
-
-Use `startNodeServer({ port: 8787, dataFile: "./data/settings.json", env })` from `src/server.js` with any OpenAI-compatible, Anthropic, or Gemini provider (no Cloudflare bindings required).
-
-### Optional environment variables (`wrangler.jsonc` / `.dev.vars` / secrets)
-
-- `AI_PROVIDER`: Default AI provider (`cloudflare`, `openai`, `anthropic`, `gemini`).
-- `AI_MODELS`: Comma-separated fallback models (default: `cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct`).
-- `AI_GATEWAY_ID`: Optional Cloudflare AI Gateway ID (default: `email-triage`).
-- `OPENAI_API_KEY` / `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`: Provider credentials if not set in `/settings`.
-- `PUSHOVER_APP_TOKEN` / `PUSHOVER_USER_KEY`: Optional legacy Pushover fallback when no targets are saved in KV.
-
-## Settings UI
-
-Visit `/settings?token=YOUR_ADMIN_TOKEN` to configure:
-- **AI provider & models** — Cloudflare Workers AI (including `@cf/cloudflare/clef`), OpenAI-compatible (OpenAI, OpenRouter, Groq, Ollama), Anthropic, or Google Gemini, plus sensitivity, temperature, and body length limit.
-- **Pre-triage rules & quiet hours** — sender allow/ignore lists, keyword/regex rules, and scheduled quiet hours.
-- **Urgency prompt & alert formatting** — edit the prompt template (`{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}`), toggle AI summarization (`summarize` — when off or using a decision model, pushes the full email body with sender/recipient details formatted per channel), priority/sound defaults, and error alerts.
-- **Notification targets** — add, reorder, toggle, filter by account type (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), detect Telegram chat IDs, and test unsaved or saved targets inline.
-- **Export / Reset** — download JSON config backup or reset rules/prompt to defaults.
-
-## Pipeline verification (built-in endpoints)
-
-Protected endpoints accept `?token=ADMIN_TOKEN`, `Authorization: Bearer ADMIN_TOKEN`, or `X-Admin-Token`:
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/settings` | GET / POST | Settings UI (HTML), JSON read (`Accept: application/json`), or partial merge save |
-| `/settings/export` | GET | Export settings JSON |
-| `/settings/reset` | POST | Reset rules/prompt to defaults (`{ keepTargets: true }`) |
-| `/settings/rotate-token` | POST | Rotate `INGEST_TOKEN` or `ADMIN_TOKEN` |
-| `/test/inbound` | GET / POST | Simulate an inbound email through the full triage + notify pipeline |
-| `/test/ai` | POST | Dry-run rules + AI classification (no notifications sent) |
-| `/test/notify` | POST | Test an unsaved target JSON payload directly |
-| `/test/notify/:targetId` | GET / POST | Send a test notification to a saved target |
-| `/test/telegram/chats` | POST | Fetch recent Telegram `chatId` values from `getUpdates` |
-| `/providers` | GET | List available AI providers and metadata |
-| `/notifiers` | GET | List supported notification channels and field schemas |
-| `/inbound/email` | POST | Ingest webhook (`INGEST_TOKEN` via `?token=`, `Bearer`, or `X-Ingest-Token`) |
+See [HTTP API & Webhook Reference](docs/API.md) for all endpoints, authentication headers, schemas, and `curl` examples.
 
 ## Commands
 
-- `npm test` — unit tests (`node --test`).
-- `npm run dev` — local Worker at http://localhost:8787.
-- `npm run deploy` — deploy to Cloudflare.
-- `npm run quick-deploy` — zero-GitHub one-command Cloudflare deploy + token setup.
-- `npm run tail` — live production logs.
-- `npm run lint` — ESLint check.
-- `npm run typecheck` — `wrangler types && tsc --noEmit`.
-- `npm run check` — run lint, typecheck, and tests.
+- `npm run check` — run ESLint, `wrangler types && tsc --noEmit`, and **offline** `node --test` checks.
+- `npm run dev` — start local Worker dev server at `http://localhost:8787`.
+- `npm run quick-deploy` — zero-GitHub Cloudflare deploy + token provisioning.
+
+See [`package.json`](package.json) for all available scripts (`test`, `deploy`, `tail`, `lint`, `typecheck`).
 
 ## Documentation
 
-- [Technical Architecture](docs/ARCHITECTURE.md) — module layout, pipeline flow, security boundaries/invariants, providers, notifiers, and storage abstractions.
-- [HTTP API & Webhook Reference](docs/API.md) — auth tokens/headers, ingest payloads, settings endpoints, diagnostic routes, and `curl` examples.
-- [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, observability, and rollback.
-- [Code Review Guide](docs/CODE_REVIEW.md) — risk tiers, shift-left verification pipeline, evidence packets, and Conventional Comments.
-- [Contributing Guide](docs/CONTRIBUTING.md) — GitHub workflow, AI-assisted contribution standards, coding rules, and testing requirements.
-- [Project Plan](docs/PLAN.md) — product requirements and phase checklists.
-- [Automated Review Guidelines](REVIEW.md) — machine-readable invariants and skip rules for clean-context reviews.
-- [Security Policy](.github/SECURITY.md) — private vulnerability disclosure and token/prompt security model.
+- [Technical Architecture](docs/ARCHITECTURE.md) — implemented v1 modules, pipeline flow, providers, notifiers, storage, and trust boundaries.
+- [Target Architecture (Phases 5+)](docs/TARGET_ARCHITECTURE.md) — planned hexagonal ports, multi-source envelopes, chat buffering, categorized prompts, and multi-hoster/mobile/SaaS topologies.
+- [HTTP API & Webhook Reference](docs/API.md) — auth tokens/headers, ingest/settings/diagnostic endpoints, `TriageResult` schema, and `curl` examples.
+- [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, env vars, observability, and rollback.
+- [Code Review Guide](docs/CODE_REVIEW.md) — shift-left review layers, **evidence packets**, Conventional Comments, and checklists.
+- [Contributing Guide](docs/CONTRIBUTING.md) — PR workflow, coding standards, **offline** testing rules, and doc sync triggers.
+- [Project Plan](docs/PLAN.md) — product scope and Phases 1–8 checklists.
+- [Agent Instructions](AGENTS.md) — repo entry rules, doc triggers, guardrails, and execution workflow.
+- [Automated Review Policy](REVIEW.md) — **clean-context review** procedure, **risk tiers**, invariants, and learned rules.
+- [Security Policy](.github/SECURITY.md) — private vulnerability reporting and token/prompt security model.
 
 ## Contributing
 
-Contributions are welcome! Please read the [Contributing Guide](docs/CONTRIBUTING.md), [Code Review Guide](docs/CODE_REVIEW.md), and [Security Policy](.github/SECURITY.md) before opening a pull request.
-
-**AI Coding Agents:** Read [AGENTS.md](AGENTS.md) for project rules and workflow requirements, and [REVIEW.md](REVIEW.md) for independent clean-context review checks and invariants.
+Read the [Contributing Guide](docs/CONTRIBUTING.md), [Code Review Guide](docs/CODE_REVIEW.md), and [Security Policy](.github/SECURITY.md) before opening a PR. AI coding agents must follow [AGENTS.md](AGENTS.md) and verify changes against [REVIEW.md](REVIEW.md).

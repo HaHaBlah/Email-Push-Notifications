@@ -1,38 +1,36 @@
 # Project: outlook-email-pushover
 
-AI email triage on Cloudflare Workers. Inbound email is parsed, evaluated against user rules by an LLM or decision model, and urgent mail triggers mobile push notifications.
+AI email triage on Cloudflare Workers (`src/worker.js`) and standalone Node.js (`src/server.js`) sharing `src/app.js`.
 
-## Current state
-- Entry points: `src/worker.js` (`fetch` + `email` handlers) and `src/server.js` (Node.js adapter). Shared router: `src/app.js`. Config: `wrangler.jsonc`.
-- Read `docs/ARCHITECTURE.md` for the current technical architecture and `docs/PLAN.md` for requirements and phase tasks.
+## Verify
+Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --test`) after every change; it must exit `0`. See `package.json` for all scripts.
 
-## Commands
-- `npm install`
-- `npm run check` (run after every change; all tests must pass before moving on)
-- `npm run dev` (serves http://localhost:8787)
+## Docs (read & sync on trigger)
+- Before editing modules, pipeline stages, bindings, storage, providers, notifiers, or routes — read and sync `docs/ARCHITECTURE.md` in the same commit.
+- When designing or implementing planned Phases 5–8 (multi-source envelopes, chat buffering, categorized prompts, multi-hoster/mobile/SaaS ports) — read `docs/TARGET_ARCHITECTURE.md`.
+- When executing a phase or checking roadmap scope — read `docs/PLAN.md` and check off completed tasks in the same commit.
+- For every **clean-context review**, **risk tier** check, or regression-rule update — read `REVIEW.md`.
+- When HTTP routes, auth tokens/headers, or request/response schemas change — read and sync `docs/API.md`.
+- When setup, env vars, bindings, observability, or rollback change — read and sync `docs/DEPLOYMENT.md` and `README.md`.
+- For **evidence packet** formatting, PR templates, CI, lint rules, or human review process — read and sync `docs/CODE_REVIEW.md` and `docs/CONTRIBUTING.md`.
+- **Placement:** Keep `README.md`, `AGENTS.md`, and `REVIEW.md` at repo root; GitHub community/CI files under `.github/`; all other project docs under `docs/`.
 
-## Documentation rules
-- **Always keep `docs/ARCHITECTURE.md` continually updated:** Whenever you add, move, rename, or modify modules, entry points, bindings, storage adapters, routes, AI providers, notification channels, or triage pipeline behavior, update `docs/ARCHITECTURE.md` in the same task/commit so it remains an accurate technical reference.
-- **Keep supporting docs in sync:**
-  - Update `docs/API.md` when HTTP endpoints, auth tokens/headers, or request/response schemas change.
-  - Update `docs/DEPLOYMENT.md` and `README.md` when setup, environment variables, bindings, observability, rollback, or deployment behavior change.
-  - Update `docs/CONTRIBUTING.md`, `docs/CODE_REVIEW.md`, or `REVIEW.md` when CI, lint rules, risk tiers, review invariants, or contribution workflows change.
-  - Update `docs/PLAN.md` checkboxes as phase tasks are completed.
-- **Doc placement:** Keep `README.md`, `AGENTS.md`, and `REVIEW.md` at the repository root; place GitHub community health, templates, and CI workflows (`CODEOWNERS`, `SECURITY.md`, `PULL_REQUEST_TEMPLATE.md`, `ISSUE_TEMPLATE/`, `workflows/`) under `.github/`; place all other project documentation inside `docs/`. Do not invent undocumented behavior in docs—verify against the code.
+## Hard guardrails
+- **Zero JS comments:** Write self-explanatory JS with zero comments (`local/no-comments` fails CI; line-1 shebang in `scripts/` excepted).
+- **Portable core:** Keep `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` on standard Web/JS APIs so `src/server.js` and `src/worker.js` behave identically.
+- **Offline tests:** Test exclusively with **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` in the matching domain suite under `test/`.
+- **Single-page harness:** Keep `/settings` (`src/ui/`) a minimal **single-page harness** while backend work is active; defer UI redesign.
+- **Modular boundaries:** Keep modules focused on one domain responsibility (~150–250 lines guideline; keep cohesive HTML templates and test suites intact).
 
-## Review & verification workflow
-- **Independent review pass (creator ≠ reviewer):** Never rely solely on the authoring session to review its own diff. Before committing or declaring work ready for review, run an independent clean-context review (separate session or read-only review subagent) against `REVIEW.md` and `docs/CODE_REVIEW.md`.
-- **Risk tiers:** Classify changes using the Tier 0 / Tier 1 / Tier 2 matrix in `REVIEW.md`. Tier 2 changes (auth, ingest, config/store, bindings, dependencies, CI, governance) require explicit maintainer review (`@HaHaBlah`) and a rollback plan.
-- **Evidence-based handoff:** Ground every final summary and PR description in verified command output (`npm run check` counts/results), tests added or updated in `test/`, and docs kept in sync.
-- **Incident-to-rule loop:** When fixing an escaped bug or regression, add an offline regression test in `test/` and, if it represents a recurring failure class, add a concise check to the Learned Rules section of `REVIEW.md`.
+## Workflow
+### Per change
+1. Implement the change and **offline** tests in the matching `test/*.test.js` file. *Done when `npm run check` is **green**.*
+2. Update every doc whose trigger fired, verifying every path, symbol, and behavior against `src/`. *Done when every triggered doc matches `src/` and the diff.*
+3. Run a **clean-context review** (separate session or read-only review subagent) against `REVIEW.md` and resolve every `issue (blocking)`. *Done when the reviewer reports zero blocking issues and confirms the **risk tier** (Tier 2 also carries an explicit rollback plan and flags `@HaHaBlah`).*
+4. Deliver an **evidence packet** citing exact `npm run check` counts, tests added/updated, **risk tier**, and docs synced. *Done when every claim in the handoff cites verified output from this session.*
 
-## Autonomous execution workflow
-- Work through an entire Phase from `docs/PLAN.md` in a single session without stopping between tasks unless blocked by a missing requirement or denied permission.
-- For each task in the active phase: write/update tests, implement the code, update affected docs (`docs/ARCHITECTURE.md`, etc.), run `npm run check`, and fix any failures immediately.
-- Once all tasks in the phase pass `npm run check`, run an independent clean-context review pass against `REVIEW.md`, update `docs/PLAN.md` checkboxes and affected docs (`README.md` / `docs/`), create a local git commit (`git add -A && git commit -m "<phase summary>"`), and present a concise, evidence-backed summary of changes and test results.
+### Phase execution
+When executing a phase from `docs/PLAN.md`, complete every task in the active phase in one session (pausing only for missing requirements or denied permissions), check off completed `docs/PLAN.md` tasks, complete Steps 1–4 above, and commit (`git add -A && git commit -m "<phase summary>"`).
 
-## Hard rules
-- Keep the web UI minimal while the backend is still incomplete and undergoing testing: UI work is intentionally deferred for now, so keep `/settings` as a minimal single-page test harness (no top nav bar or UI polish/bloat) solely to enable backend testing.
-- Test with synthetic emails and mocked `fetch`/AI bindings only.
-- Follow `eslint.config.js` rules: **no comments anywhere in JS files** (`local/no-comments`, to maximize AI performance/context signal) and `no-unused-vars` with `_` prefix.
-- Keep files modular and focused on a single responsibility (aim for ~150–250 lines as a guideline, not a hard cap—do not awkwardly split cohesive files like HTML templates or test suites just to hit a line count). Split source code by domain (`src/core/`, `src/notifiers/`, `src/providers/`, `src/ui/`, `src/routes/`) and split unit tests by module (`test/parse-email.test.js`, `test/triage.test.js`, `test/notifiers.test.js`, `test/providers.test.js`, `test/worker.test.js`, etc.) so diffs and token usage stay small.
+### Regression fixes
+Add an **offline** regression test in `test/` that fails before the fix and passes after; for any recurring failure class, append a 1-line check to **Learned Rules** in `REVIEW.md`.

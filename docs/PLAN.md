@@ -1,46 +1,36 @@
 # Plan
 
-## What this should do
-Receive or sync incoming emails (implemented in v1) and, in planned phases, multi-source chats (starting with **Telegram** personal messages via the official MTProto User API), generic webhooks, and event/OS notifications—analyzing them for urgency and category/priority using user-editable rules and selectable AI models (cloud or local), and delivering mobile or platform notifications to one or more configured targets.
+## Product Vision & Users
+Receive or sync incoming emails (implemented in v1) and, in planned phases, multi-source chats (starting with **Telegram** personal messages via the official MTProto User API), generic webhooks, and event/OS notifications—triaged with deterministic rules and selectable AI models (cloud or local) to deliver targeted push alerts.
 
-## Who will use it
-1. **Personal web & self-hosted users** — 1-click cloud deploy (Cloudflare Workers, and planned Vercel/Deno/Docker templates) or self-hosted Node.js for email, personal chat (Telegram MTProto first, plus bridges/webhooks), and event triage.
-2. **Mobile app users (planned product)** — Background email and Android notification (`NotificationListenerService` for Discord, WhatsApp, SMS, and other apps) triage on iOS/Android using local decision models or self-hosted/cloud LLMs with native OS notifications.
-3. **Organizations (planned product)** — Multi-tenant managed triage service across enterprise mail and team chat (Slack, Microsoft Teams, Discord, WhatsApp Business) with org SSO, policy governance, and enterprise notification channels.
+1. **Personal web & self-hosted users** — 1-click cloud deploy (Cloudflare Workers, plus planned Vercel/Deno/Docker templates) or self-hosted Node.js for email, personal chat (Telegram MTProto first, plus bridges/webhooks), and event triage.
+2. **Mobile app users (planned)** — On-device email and Android notification (`NotificationListenerService` for Discord, WhatsApp, SMS, and any app) triage using local decision models or self-hosted/cloud LLMs with native OS notifications.
+3. **Organizations (planned)** — Multi-tenant managed triage across enterprise mail and team chat (Slack, Microsoft Teams, Discord, WhatsApp Business) with org SSO, policy governance, and enterprise channels.
 
-## Must have (v1 Baseline — Implemented)
-- **1-click deploy** via Deploy to Cloudflare button with auto-provisioned KV namespace for settings.
-- **No-domain inbound option ($0 creator cost, no expiry):** Support HTTP webhook ingest (`POST /inbound/email?token=<INGEST_TOKEN>`) compatible with free tiers of CloudMailin (`@cloudmailin.net`) and Resend Inbound (`@<id>.resend.app`), alongside native Cloudflare Email Routing (`email()` handler) for users with a domain.
-- **Passwordless settings UI:** Single minimal settings page protected by an auto-generated secret capability URL (`/settings?token=<ADMIN_TOKEN>`) or optional Cloudflare Access, with no top nav bar or UI bloat.
-- **Configurable AI:** Selectable provider and model (default: Cloudflare Workers AI `cloudflare/auto` -> Llama 3.3 -> Gemma 4 -> Llama 3.1; optional Clef decision model and OpenAI-compatible, Anthropic, and Gemini endpoints) plus user-editable urgency rules/prompt.
-- **Multi-target mobile push:** Ordered list of notification targets supporting multiple channels at once and duplicate accounts of the same channel. Supported adapters:
-  - `ntfy` (default, zero-account, auto-generated high-entropy topic + optional custom server/token)
-  - `pushover` (`app_token`, `user_key`, `sound`, `priority`)
-  - `telegram` (`bot_token`, `chat_id`, plus helper endpoint to detect `chat_id` from `getUpdates`)
-  - `bark` (iOS APNs URL/key, optional custom server, sound/level)
-  - `gotify` (server URL + app token)
-  - `pushbullet` (`access_token`)
-  - `discord` (webhook URL, with mobile-push channel-setting note in UI)
-  - `slack` (incoming webhook URL)
-  - `webhook` (generic JSON `POST` URL + custom headers for Apprise, Home Assistant, n8n)
-- **Step-by-step pipeline testing:** Every stage is independently testable via `/settings` buttons and protected endpoints:
-  1. Inbound status / simulated email ingest check (`GET /test/inbound`, `POST /test/inbound`)
-  2. AI triage dry-run without sending notifications (`POST /test/ai`)
-  3. Per-target push delivery test (`POST /test/notify/:targetId`)
+## Scope
 
-## Nice to have & Roadmap Scope
-- Docker packaging for the self-hosted Node.js runtime (`src/server.js`) and 1-click adapters for additional hosters (Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly).
-- Direct OAuth / protocol email connectors (Microsoft Graph, Gmail API, JMAP, IMAP/IDLE) plus multi-source chat and event connectors (**Telegram Personal Account via MTProto User API** as the first working personal chat platform, generic `POST /inbound/message` webhook for Android Tasker/MacroDroid/Shortcuts/n8n/relays, **WhatsApp** via Matrix or Linked-Device bridge / Android `NotificationListenerService` / Business Cloud API, **Discord** via Android notifications for personal messages or official Bot for team/server channels, Slack, Teams, Telegram Bot API, Matrix, and ops/event webhooks).
-- Stateful chat burst coalescing (`ConversationBuffer` debounce window, sliding short-term context, structural noise pre-filters, and alert cooldown/escalation) bypassed completely by stateless email.
-- Categorized, priority-driven prompt builder merged internally for LLMs and projected to labels/thresholds for local decision models.
-- Package-ready core exports (`@email-triage/core` boundary) so separate Mobile App and Organization SaaS repositories can consume the same triage engine.
-- Upstream update guide / GitHub Actions sync workflow for forked repos.
-- Dedicated UI redesign after backend stabilization.
+### Implemented (v1 Baseline)
+See [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) for verified module and pipeline details, and `GET /notifiers` / `GET /providers` for live schemas:
+- Zero-GitHub (`npm run quick-deploy` / `npx`) and 1-click Cloudflare deploy with auto-provisioned `SETTINGS_KV` and `AI`.
+- Dual email ingest: native Cloudflare Email Routing (`email()`) and zero-domain HTTP webhook (`POST /inbound/email`, supporting CloudMailin, Resend Inbound, Mailgun, and raw MIME).
+- Capability-token protected minimal **single-page harness** at `/settings?token=<ADMIN_TOKEN>` (no top nav bar).
+- Configurable AI providers (`cloudflare`, `openai`-compatible, `anthropic`, `gemini`, plus `@cf/cloudflare/clef`) with sequential model fallback, deterministic pre-rules, quiet hours, and full-body `summarize` toggle.
+- Multi-target concurrent push dispatch (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`) with step-by-step pipeline testing (`/test/inbound`, `/test/ai`, `/test/notify/:targetId`, `/test/notify`, `/test/telegram/chats`).
 
-## Not doing (in v1 Core)
-- No email-sending notifiers (`send_email` binding) — alerts must be push/local/webhook notifications.
-- No bloated multi-page dashboard or top navigation bar in the minimal `/settings` test harness (`src/ui/`).
-- No native mobile UI or multi-tenant SaaS billing/SSO inside this repository — those belong in separate product repositories consuming the framework core (see [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md#14-repository--packaging-strategy)).
+### Roadmap Scope (Phases 5+)
+See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port contracts and trade-offs:
+- Multi-hoster packaging (Docker for `src/server.js`, Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly).
+- Direct OAuth/protocol email connectors (MS Graph, Gmail API, JMAP, IMAP/IDLE) and chat/event connectors (**Telegram Personal Account via MTProto User API** first, generic `POST /inbound/message` webhook, WhatsApp bridge/mobile/Business, Discord Bot/Android notifications, Slack, Teams, Matrix, ops webhooks).
+- Stateful `ConversationBuffer` burst coalescing, sliding context, structural noise pre-filters, and alert cooldown/escalation (bypassed by stateless email).
+- Categorized, priority-driven `PromptProfile` engine and `@email-triage/core` package boundaries for separate Mobile and SaaS repositories.
+- Upstream update guide / GitHub Actions sync workflow for forks, and dedicated UI redesign after backend stabilization.
+
+### Out of Scope (v1 Core)
+- Email-sending notifiers (`send_email` binding) — alerts target push, local, or webhook channels only.
+- Multi-page dashboards or navigation chrome inside the minimal `/settings` **single-page harness**.
+- Native mobile UI and multi-tenant SaaS billing/SSO in this repo (those belong in separate product repos per [`docs/TARGET_ARCHITECTURE.md#repository--packaging-strategy`](./TARGET_ARCHITECTURE.md#repository--packaging-strategy)).
+
+---
 
 ## Phases
 
