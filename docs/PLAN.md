@@ -1,11 +1,11 @@
 # Plan
 
 ## What this should do
-Receive or sync incoming emails (implemented in v1) and, in planned phases, multi-source chats (starting with **Discord**), generic webhooks, and event/OS notifications—analyzing them for urgency and category/priority using user-editable rules and selectable AI models (cloud or local), and delivering mobile or platform notifications to one or more configured targets.
+Receive or sync incoming emails (implemented in v1) and, in planned phases, multi-source chats (starting with **Telegram** personal messages via the official MTProto User API), generic webhooks, and event/OS notifications—analyzing them for urgency and category/priority using user-editable rules and selectable AI models (cloud or local), and delivering mobile or platform notifications to one or more configured targets.
 
 ## Who will use it
-1. **Personal web & self-hosted users** — 1-click cloud deploy (Cloudflare Workers, and planned Vercel/Deno/Docker templates) or self-hosted Node.js for email, personal chat (Discord first, plus bridges/webhooks), and event triage.
-2. **Mobile app users (planned product)** — Background email and Android notification (`NotificationListenerService` for WhatsApp, SMS, and other apps) triage on iOS/Android using local decision models or self-hosted/cloud LLMs with native OS notifications.
+1. **Personal web & self-hosted users** — 1-click cloud deploy (Cloudflare Workers, and planned Vercel/Deno/Docker templates) or self-hosted Node.js for email, personal chat (Telegram MTProto first, plus bridges/webhooks), and event triage.
+2. **Mobile app users (planned product)** — Background email and Android notification (`NotificationListenerService` for Discord, WhatsApp, SMS, and other apps) triage on iOS/Android using local decision models or self-hosted/cloud LLMs with native OS notifications.
 3. **Organizations (planned product)** — Multi-tenant managed triage service across enterprise mail and team chat (Slack, Microsoft Teams, Discord, WhatsApp Business) with org SSO, policy governance, and enterprise notification channels.
 
 ## Must have (v1 Baseline — Implemented)
@@ -30,7 +30,7 @@ Receive or sync incoming emails (implemented in v1) and, in planned phases, mult
 
 ## Nice to have & Roadmap Scope
 - Docker packaging for the self-hosted Node.js runtime (`src/server.js`) and 1-click adapters for additional hosters (Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly).
-- Direct OAuth / protocol email connectors (Microsoft Graph, Gmail API, JMAP, IMAP/IDLE) plus multi-source chat and event connectors (**Discord Bot** as the first working chat platform, generic `POST /inbound/message` webhook for Shortcuts/Tasker/n8n/relays, **WhatsApp** via Matrix bridge / Android `NotificationListenerService` / Business Cloud API, Slack, Teams, Telegram, Matrix, and ops/event webhooks).
+- Direct OAuth / protocol email connectors (Microsoft Graph, Gmail API, JMAP, IMAP/IDLE) plus multi-source chat and event connectors (**Telegram Personal Account via MTProto User API** as the first working personal chat platform, generic `POST /inbound/message` webhook for Android Tasker/MacroDroid/Shortcuts/n8n/relays, **WhatsApp** via Matrix or Linked-Device bridge / Android `NotificationListenerService` / Business Cloud API, **Discord** via Android notifications for personal messages or official Bot for team/server channels, Slack, Teams, Telegram Bot API, Matrix, and ops/event webhooks).
 - Stateful chat burst coalescing (`ConversationBuffer` debounce window, sliding short-term context, structural noise pre-filters, and alert cooldown/escalation) bypassed completely by stateless email.
 - Categorized, priority-driven prompt builder merged internally for LLMs and projected to labels/thresholds for local decision models.
 - Package-ready core exports (`@email-triage/core` boundary) so separate Mobile App and Organization SaaS repositories can consume the same triage engine.
@@ -81,13 +81,13 @@ Receive or sync incoming emails (implemented in v1) and, in planned phases, mult
 - [ ] Add generic `POST /inbound/message` multi-source webhook route (`INGEST_TOKEN`) accepting normalized `MessageEnvelope` payloads for Apple Shortcuts, Android Tasker, n8n, Zapier, and external chat relays.
 - [ ] Add Vercel serverless adapter (`api/` or Web handler wrapper + `vercel.json` + Deploy to Vercel guide) and Deno Deploy / Docker packaging (`Dockerfile` + `docker-compose.yml`).
 
-### Phase 7: Direct Email & Chat Connectors (First Chat Platform: Discord)
-- [ ] Define unified `MessageSource` connector interface and `SecretVault` abstraction for encrypted OAuth/bot token storage and refresh.
-- [ ] Implement **Discord Bot (`MessageSource`, first working chat platform)** via Gateway v10 (`MESSAGE_CREATE` on `src/server.js`/Docker or relay to `POST /inbound/message`) with structural noise pre-filters and `ConversationBuffer` burst coalescing (chosen first for $0 self-serve Bot API setup, no Meta verification or dedicated phone number, and zero ToS/ban risk).
+### Phase 7: Direct Email & Chat Connectors (First Personal Chat Platform: Telegram MTProto)
+- [ ] Define unified `MessageSource` connector interface and `SecretVault` abstraction for encrypted OAuth, MTProto session, and bot token storage/refresh.
+- [ ] Implement **Telegram Personal Account (`MessageSource`, first working personal chat platform)** via official MTProto User API (`api_id`/`api_hash` + encrypted read-only session on `src/server.js`/Docker or lightweight relay to `POST /inbound/message`) with structural noise pre-filters (DM/group/mention/reply/muted chat filtering) and `ConversationBuffer` burst coalescing.
 - [ ] Implement Microsoft Graph (`Mail.Read` OAuth + webhook/delta sync), Gmail API (`gmail.readonly` OAuth + Pub/Sub/history sync), JMAP (serverless-friendly), and IMAP/IDLE (Node/Docker/mobile) email connectors.
-- [ ] Add follow-on chat and event connectors: **WhatsApp** (personal via Matrix/`mautrix-whatsapp` bridge + webhook relay; optional WhatsApp Business Cloud API for orgs), Slack Events API, Microsoft Teams (Graph Change Notifications), Telegram Bot API, Matrix client-server sync, and ops/event webhook adapters.
+- [ ] Add follow-on chat and event connectors: **WhatsApp** (personal via Matrix/`mautrix-whatsapp` or Linked-Device bridge -> `POST /inbound/message`; optional WhatsApp Business Cloud API for orgs), **Discord Bot** (official team/server channels; personal Discord excluded from core due to self-bot ToS ban risk and covered via Android notifications), Slack Events API, Microsoft Teams (Graph Change Notifications), Telegram Bot API, Matrix client-server sync, and ops/event webhook adapters.
 
 ### Phase 8: Local Decision Models, Mobile SDK Bridge & Multi-Tenant Readiness
 - [ ] Extend `ModelProvider` contract to support local classification/decision models (score + threshold) and multi-stage model cascades (fast local classifier -> LLM fallback for uncertain emails/bursts).
-- [ ] Add `local-mobile` and `apns`/`fcm` notification channel contracts (including `groupKey`/`conversationId` collapsing/update semantics for chat threads), Android `NotificationListenerService` ingest bridge guide (zero-API on-device WhatsApp/SMS/all-app triage), and mobile runtime bridge guide.
+- [ ] Add `local-mobile` and `apns`/`fcm` notification channel contracts (including `groupKey`/`conversationId` collapsing/update semantics for chat threads), Android `NotificationListenerService` ingest bridge guide (zero-API on-device Discord/WhatsApp/SMS/all-app triage), and mobile runtime bridge guide.
 - [ ] Add org policy inheritance (`orgLockedPolicies` + `orgDefaults` + `userOverrides`) and pluggable `AuthProvider` hooks for external multi-tenant SaaS consumers.
