@@ -19,7 +19,7 @@ Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --t
 - **Zero JS comments:** Write self-explanatory JS with zero comments (`local/no-comments` fails CI; line-1 shebang in `scripts/` excepted).
 - **Portable core:** Keep `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` on standard Web/JS APIs so `src/server.js` and `src/worker.js` behave identically.
 - **Offline tests:** Test exclusively with **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` in the matching domain suite under `test/`.
-- **Single-page harness:** Keep `/settings` (`src/ui/`) a minimal **single-page harness** while backend work is active; defer UI redesign.
+- **Self-deploy scope:** Assuming self-deploy, allow any feature, channel, connector, or UI/PWA capability whose developer cost stays flat as users grow (including Web Push/PWA, richer `/settings` UI, email-sending notifiers, and opt-in bridge/user-account adapters with documented user-side trade-offs). Limit exclusions to options that incur per-user developer cost.
 - **Modular boundaries:** Keep modules focused on one domain responsibility (~150–250 lines guideline; keep cohesive HTML templates and test suites intact).
 
 ## Workflow
