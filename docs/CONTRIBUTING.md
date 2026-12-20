@@ -23,7 +23,7 @@ npm run check
 See [`package.json`](../package.json) for all scripts, [`eslint.config.js`](../eslint.config.js) for lint rules (ESM, `local/no-comments`, `_`-prefixed unused bindings, ~150–250 line module focus), and [`AGENTS.md`](../AGENTS.md) / [`REVIEW.md#invariants`](../REVIEW.md#invariants) for:
 - **Portable core:** Standard Web/JS APIs only under `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` so `src/worker.js` and `src/server.js` behave identically.
 - **Offline tests:** Add unit tests in the matching `test/*.test.js` suite using **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` only.
-- **Single-page harness** (`/settings`) and **doc sync** triggers.
+- **Self-deploy scope** (see [`AGENTS.md`](../AGENTS.md)) and **doc sync** triggers.
 
 ## Security & Secrets
 

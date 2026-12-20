@@ -32,5 +32,5 @@ Provide sanitized verification output (synthetic values only — keep real token
 - [ ] Tests run 100% **offline** using **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI`
 - [ ] Independent **clean-context review** completed against [`REVIEW.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md)
 - [ ] [`docs/ARCHITECTURE.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/docs/ARCHITECTURE.md) and triggered docs (`docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`, `docs/PLAN.md`) updated
-- [ ] `/settings` UI stays a minimal **single-page harness** (if `src/ui/` changed)
+- [ ] Fits **self-deploy scope** (flat developer cost as users grow; user-side risk warnings documented if opt-in)
 - [ ] Zero real secrets, `.dev.vars`, or personal PII included

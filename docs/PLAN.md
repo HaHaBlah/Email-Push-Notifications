@@ -20,15 +20,14 @@ See [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) for verified module and pipeline
 ### Roadmap Scope (Phases 5+)
 See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port contracts and trade-offs:
 - Multi-hoster packaging (Docker for `src/server.js`, Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly).
-- Direct OAuth/protocol email connectors (MS Graph, Gmail API, JMAP, IMAP/IDLE) and chat/event connectors (**Telegram Personal Account via MTProto User API** first, generic `POST /inbound/message` webhook, WhatsApp bridge/mobile/Business, Discord Bot/Android notifications, Slack, Teams, Matrix, ops webhooks).
+- Direct OAuth/protocol email connectors (MS Graph, Gmail API, JMAP, IMAP/IDLE) and chat/event connectors (**Telegram Personal Account via MTProto User API** first, generic `POST /inbound/message` webhook, WhatsApp bridge/mobile/Business, Discord Bot/Android notifications/opt-in relay, Slack, Teams, Matrix, ops webhooks).
+- Optional zero-dev-cost channels and UI capabilities: VAPID Web Push / PWA notifications, richer `/settings` UI beyond the v1 minimal harness, and email-sending notifiers (`send_email` / SMTP / API on user's own account).
 - Stateful `ConversationBuffer` burst coalescing, sliding context, structural noise pre-filters, and alert cooldown/escalation (bypassed by stateless email).
 - Categorized, priority-driven `PromptProfile` engine and `@email-triage/core` package boundaries for separate Mobile and SaaS repositories.
-- Upstream update guide / GitHub Actions sync workflow for forks, and dedicated UI redesign after backend stabilization.
+- Upstream update guide / GitHub Actions sync workflow for forks.
 
-### Out of Scope (v1 Core)
-- Email-sending notifiers (`send_email` binding) — alerts target push, local, or webhook channels only.
-- Multi-page dashboards or navigation chrome inside the minimal `/settings` **single-page harness**.
-- Native mobile UI and multi-tenant SaaS billing/SSO in this repo (those belong in separate product repos per [`docs/TARGET_ARCHITECTURE.md#repository--packaging-strategy`](./TARGET_ARCHITECTURE.md#repository--packaging-strategy)).
+### Repository Boundaries (Cost & Packaging)
+- Native mobile builds and hosted multi-tenant SaaS billing/SSO live in separate product repos per [`docs/TARGET_ARCHITECTURE.md#repository--packaging-strategy`](./TARGET_ARCHITECTURE.md#repository--packaging-strategy) so this repo stays zero-cost to self-deploy and maintain. Under self-deploy, any option whose developer cost stays flat as users grow is permitted.
 
 ---
 
@@ -75,7 +74,7 @@ See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port cont
 - [ ] Define unified `MessageSource` connector interface and `SecretVault` abstraction for encrypted OAuth, MTProto session, and bot token storage/refresh.
 - [ ] Implement **Telegram Personal Account (`MessageSource`, first working personal chat platform)** via official MTProto User API (`api_id`/`api_hash` + encrypted read-only session on `src/server.js`/Docker or lightweight relay to `POST /inbound/message`) with structural noise pre-filters (DM/group/mention/reply/muted chat filtering) and `ConversationBuffer` burst coalescing.
 - [ ] Implement Microsoft Graph (`Mail.Read` OAuth + webhook/delta sync), Gmail API (`gmail.readonly` OAuth + Pub/Sub/history sync), JMAP (serverless-friendly), and IMAP/IDLE (Node/Docker/mobile) email connectors.
-- [ ] Add follow-on chat and event connectors: **WhatsApp** (personal via Matrix/`mautrix-whatsapp` or Linked-Device bridge -> `POST /inbound/message`; optional WhatsApp Business Cloud API for orgs), **Discord Bot** (official team/server channels; personal Discord excluded from core due to self-bot ToS ban risk and covered via Android notifications), Slack Events API, Microsoft Teams (Graph Change Notifications), Telegram Bot API, Matrix client-server sync, and ops/event webhook adapters.
+- [ ] Add follow-on chat and event connectors: **WhatsApp** (personal via Matrix/`mautrix-whatsapp` or Linked-Device bridge -> `POST /inbound/message`; optional WhatsApp Business Cloud API for orgs), **Discord** (official Bot API for team/server channels; Android notifications or opt-in user-token/bridge relay for personal accounts, noting user-side ToS/ban risk), Slack Events API, Microsoft Teams (Graph Change Notifications), Telegram Bot API, Matrix client-server sync, and ops/event webhook adapters.
 
 ### Phase 8: Local Decision Models, Mobile SDK Bridge & Multi-Tenant Readiness
 - [ ] Extend `ModelProvider` contract to support local classification/decision models (score + threshold) and multi-stage model cascades (fast local classifier -> LLM fallback for uncertain emails/bursts).

@@ -32,7 +32,8 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
   - `runTriage()` validates `getTriageSchema(settings.summarize !== false)` fields and `VALID_ACCOUNT_TYPES`, tries configured fallback models sequentially, and throws an aggregated error only if all models fail.
   - `dispatchNotifications()` uses `Promise.allSettled()` so one failing target stays isolated from other targets.
   - Unhandled errors in `worker.email()` and `POST /inbound/email` call `notifyFailure()` inside a secondary `try/catch` so alerting errors preserve the root error.
-- **Offline tests & single-page harness:** Tests run 100% **offline** (**synthetic** emails, `createMemoryStore()`, mocked `fetch` / `env.AI`). `/settings` (`src/ui/`) stays a minimal **single-page harness**.
+- **Offline tests:** Tests run 100% **offline** (**synthetic** emails, `createMemoryStore()`, mocked `fetch` / `env.AI`).
+- **Self-deploy scope:** Allow self-deploy features whose developer cost stays flat as users grow (see `AGENTS.md`). Flag only changes that add per-user developer cost or remove documented user-side risk warnings.
 - **Doc sync:** Changes to modules, routes, env vars, bindings, providers, notifiers, or pipeline stages update `docs/ARCHITECTURE.md` (and `docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`, `docs/PLAN.md` where triggered) in the same commit/PR.
 
 ## CI-Owned Checks
