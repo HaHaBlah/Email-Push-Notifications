@@ -1,6 +1,6 @@
-# Target Extensible Framework Architecture (Planned — Phases 5+)
+# Target Extensible Framework Architecture (Phase 5 Core Implemented; Phases 6–8 Planned)
 
-> **Status:** Everything here specifies the **planned target architecture** for Phases 5–8 in [`docs/PLAN.md`](./PLAN.md). Interfaces and adapters named below (`MessageSource`, `MessageEnvelope`, `ConversationBuffer`, `PromptProfile`, `SecretVault`, `TenantContext`, Telegram MTProto/chat connectors, Vercel/Upstash/OAuth/mobile/SaaS adapters) are **not yet implemented** in `src/`. For the implemented v1 codebase, read [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md).
+> **Status:** **Phase 5 core abstractions are now implemented in `src/core/`** (`MessageEnvelope` / `EnvelopeBatch`, `TenantContext`, lifecycle hooks, in-memory `ConversationBuffer`, `PromptProfile` composer, `DedupeStore` / `SyncCursorStore`, and `package.json` export boundaries — see [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)). Everything remaining below for **Phases 6–8** in [`docs/PLAN.md`](./PLAN.md) (`MessageSource` connectors, Telegram MTProto, `POST /inbound/message`, Durable Objects / Upstash / SQL runtime adapters, `SecretVault`, local decision cascades, mobile/SaaS ports) is **planned and not yet implemented** in `src/`.
 
 To support a **Personal Website**, a **Mobile App (with local/self-hosted models)**, and an **Organization SaaS** across emails, chats, webhooks, and event streams from one shared codebase, the framework evolves toward a **hexagonal (ports-and-adapters) architecture** around a zero-I/O, **portable core**.
 
@@ -18,25 +18,25 @@ flowchart TD
         S5["Event & OS Streams: GitHub/Ops, Home Assistant, Android NotificationListener (Planned)"]
     end
 
-    subgraph Core["Pure-JS Framework Core (Zero Platform Globals)"]
+    subgraph Core["Pure-JS Framework Core (Implemented — Zero Platform Globals)"]
         C1["Normalizer -> Canonical MessageEnvelope"]
         C2["Deduplicator (tenantId + accountId + messageId)"]
         C2B["Optional ConversationBuffer & Burst Coalescer (bypassed by email)"]
         C3["Deterministic Pre-Rules & Structural Filters"]
         C4["PromptProfile Composer (Source-Aware & Priority-Merged)"]
-        C5["Model Cascade (Local Decision -> Local LLM -> Cloud LLM)"]
+        C5["Model Cascade (Local Decision Planned -> LLM Implemented)"]
         C6["Quiet Hours, Alert Cooldown & Priority Router"]
         C1 --> C2 --> C2B --> C3 --> C4 --> C5 --> C6
         C3 -->|Rule matched| C6
     end
 
     subgraph Ports["Cross-Cutting Ports"]
-        P1["StateStore (KV / Upstash / SQLite-D1 / Postgres / File)"]
-        P2["SecretVault (Env / KV / OS Keychain / KMS)"]
-        P3["TenantContext (default | orgId/userId)"]
-        P4["AuthProvider (Capability Token | Passkey | OIDC/SSO)"]
-        P5["ConversationBuffer (In-Memory/SQLite | Cloudflare Durable Objects | Redis)"]
-        P6["Lifecycle Hooks (beforeRules / beforeModel / afterTriage / beforeNotify / onError)"]
+        P1["StateStore (KV/File/Memory Impl; Upstash/SQL/Postgres Planned)"]
+        P2["SecretVault (Env / KV / OS Keychain / KMS — Planned)"]
+        P3["TenantContext (Implemented: default | orgId/userId)"]
+        P4["AuthProvider (Capability Token Impl; Passkey/OIDC Planned)"]
+        P5["ConversationBuffer (Core Impl; Durable Objects/SQLite/Redis Planned)"]
+        P6["Lifecycle Hooks (Implemented: beforeRules / beforeModel / afterTriage / beforeNotify / onError)"]
     end
 
     subgraph Channels["Outbound NotificationChannel Ports"]
@@ -97,7 +97,7 @@ Host applications register lightweight hooks around `runTriage()` without forkin
 - `beforeRules(ctx, envelopeOrBatch)` — enrichment, sender directory lookup, or PII redaction
 - `beforeModel(ctx, envelopeOrBatch, prompt)` — quota enforcement, caching, or token-budget checks
 - `afterTriage(ctx, envelopeOrBatch, result)` — metrics, structured audit logs, or SaaS metering
-- `beforeNotify(ctx, envelopeOrBatch, result, targets)` — per-user/org suppression, digest batching, or channel overrides
+- `beforeNotify(ctx, envelopeOrBatch, result, targets, payload)` — per-user/org suppression, digest batching, or channel overrides
 - `onError(ctx, envelopeOrBatch, err)` — custom telemetry and failure alerts
 
 ---

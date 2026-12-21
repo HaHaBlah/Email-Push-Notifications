@@ -1,4 +1,10 @@
-import type { Env, RunTriageOptions, TriageResult } from "../types";
+import type { Env, MessageEnvelope, EnvelopeBatch, RunTriageOptions, TriageResult } from "../types";
+
+export declare function triageEnvelope(
+  envelopeOrBatch: MessageEnvelope | EnvelopeBatch | Record<string, any>,
+  env: Env | Record<string, any>,
+  options?: RunTriageOptions
+): Promise<TriageResult>;
 
 export declare function runTriage(
   sender: string,

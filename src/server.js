@@ -45,6 +45,12 @@ export function createFileStore(filePath) {
     async putText(key, value) {
       state[key] = String(value);
       persist();
+    },
+    async delete(key) {
+      if (Object.prototype.hasOwnProperty.call(state, key)) {
+        delete state[key];
+        persist();
+      }
     }
   };
 }

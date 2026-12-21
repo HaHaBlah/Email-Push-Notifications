@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchesSenderPattern, matchesKeyword, isWithinQuietHours, evaluatePreRules, shouldSuppressForQuietHours } from "../src/core/rules.js";
+import { matchesSenderPattern, matchesConversationPattern, matchesKeyword, isWithinQuietHours, evaluatePreRules, shouldSuppressForQuietHours } from "../src/core/rules.js";
 
 test("matchesSenderPattern matches exact, domain, and wildcard patterns", () => {
   assert.equal(matchesSenderPattern("Boss <boss@company.com>", "boss@company.com"), "boss@company.com");
@@ -8,6 +8,81 @@ test("matchesSenderPattern matches exact, domain, and wildcard patterns", () => 
   assert.equal(matchesSenderPattern("news@sub.promo.io", "promo.io"), "promo.io");
   assert.equal(matchesSenderPattern("noreply-123@shop.com", "noreply*@shop.com"), "noreply*@shop.com");
   assert.equal(matchesSenderPattern("friend@gmail.com", "boss@company.com"), null);
+});
+
+test("matchesSenderPattern matches typed sender identities and prefixes", () => {
+  const sender = { id: "tg-42", handle: "@alice_ops", displayName: "Alice Ops", address: "alice@company.com" };
+  assert.equal(matchesSenderPattern(sender, "id:tg-42"), "id:tg-42");
+  assert.equal(matchesSenderPattern(sender, "handle:alice_ops"), "handle:alice_ops");
+  assert.equal(matchesSenderPattern(sender, "handle:@alice_*"), "handle:@alice_*");
+  assert.equal(matchesSenderPattern(sender, "name:Alice*"), "name:Alice*");
+  assert.equal(matchesSenderPattern(sender, "email:@company.com"), "email:@company.com");
+  assert.equal(matchesSenderPattern(sender, "tg-42"), "tg-42");
+  assert.equal(matchesSenderPattern(sender, "@alice_ops"), "@alice_ops");
+  assert.equal(matchesSenderPattern(sender, "id:other"), null);
+  assert.equal(matchesSenderPattern(sender, "name:"), null);
+  assert.equal(matchesSenderPattern(sender, "email:"), null);
+  assert.equal(matchesSenderPattern({ displayName: "Ops Team", address: "" }, "email:ops"), null);
+  assert.equal(matchesSenderPattern("Notifications <alice@example.com>", "email:notifications"), null);
+  assert.equal(matchesSenderPattern("Notifications <alice@example.com>", "email:example.com"), "email:example.com");
+});
+
+test("matchesConversationPattern supports id, type, name, and wildcards", () => {
+  const conv = { id: "room-99", type: "group", name: "On-Call Alerts" };
+  assert.equal(matchesConversationPattern(conv, "id:room-99"), "id:room-99");
+  assert.equal(matchesConversationPattern(conv, "type:group"), "type:group");
+  assert.equal(matchesConversationPattern(conv, "name:On-Call*"), "name:On-Call*");
+  assert.equal(matchesConversationPattern(conv, "room-99"), "room-99");
+  assert.equal(matchesConversationPattern(conv, "type:dm"), null);
+  assert.equal(matchesConversationPattern(conv, "name:"), null);
+});
+
+test("evaluatePreRules handles conversation rules and EnvelopeBatch precedence", () => {
+  const settings = {
+    rules: {
+      neverUrgentSenders: ["id:bot-1"],
+      ignoreConversations: ["name:Random"],
+      alwaysUrgentSenders: ["id:vip-9"],
+      alwaysUrgentConversations: ["id:inc-1"]
+    }
+  };
+
+  const mixedBatch = {
+    kind: "batch",
+    conversation: { id: "chat-1", type: "group", name: "Team" },
+    messages: [
+      { sender: { id: "bot-1" }, bodyText: "ping" },
+      { sender: { id: "vip-9" }, bodyText: "server down" }
+    ]
+  };
+  const vipRes = evaluatePreRules(mixedBatch, settings);
+  assert.equal(vipRes.is_urgent, true);
+  assert.equal(vipRes._ruleMatch.rule, "alwaysUrgentSenders");
+
+  const allIgnoredBatch = {
+    kind: "batch",
+    conversation: { id: "chat-1", type: "group", name: "Team" },
+    messages: [{ sender: { id: "bot-1" }, bodyText: "ping" }]
+  };
+  assert.equal(evaluatePreRules(allIgnoredBatch, settings).is_urgent, false);
+
+  const ignoredConv = evaluatePreRules({
+    source: { kind: "chat", provider: "tg" },
+    conversation: { id: "c9", type: "group", name: "Random" },
+    sender: { id: "vip-9" },
+    bodyText: "hi"
+  }, settings);
+  assert.equal(ignoredConv.is_urgent, false);
+  assert.equal(ignoredConv._ruleMatch.rule, "ignoreConversations");
+
+  const alwaysConv = evaluatePreRules({
+    source: { kind: "chat", provider: "tg" },
+    conversation: { id: "inc-1", type: "group", name: "Incidents" },
+    sender: { id: "dev-2" },
+    bodyText: "investigating"
+  }, settings);
+  assert.equal(alwaysConv.is_urgent, true);
+  assert.equal(alwaysConv._ruleMatch.rule, "alwaysUrgentConversations");
 });
 
 test("matchesKeyword matches literal and regex patterns", () => {
@@ -56,4 +131,5 @@ test("shouldSuppressForQuietHours suppresses AI alerts but allows priority rules
 
   assert.equal(shouldSuppressForQuietHours({ is_urgent: true, _meta: { source: "ai" } }, settings, night), true);
   assert.equal(shouldSuppressForQuietHours({ is_urgent: true, _meta: { source: "rule" } }, settings, night), false);
+  assert.equal(shouldSuppressForQuietHours({ is_urgent: true, _meta: { source: "ai", quietHoursOverride: true } }, settings, night), false);
 });

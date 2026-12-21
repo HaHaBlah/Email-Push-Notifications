@@ -1,6 +1,6 @@
 # Technical Architecture
 
-Covers the **currently implemented v1 codebase** verified against `src/`. For planned Phases 5–8 (multi-source envelopes, chat buffering, categorized prompts, multi-hoster/mobile/SaaS ports), read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
+Covers the **currently implemented v1 + Phase 5 codebase** verified against `src/`. For planned Phases 6–8 (runtime `ConversationBuffer` adapters, `POST /inbound/message`, Telegram MTProto/OAuth connectors, multi-hoster/mobile/SaaS ports), read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
 
 `outlook-email-pushover` is an AI email triage service built around a **portable core** (`src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, `src/app.js`). It runs on **Cloudflare Workers** (`src/worker.js`) and standalone **Node.js** (`src/server.js`) with identical routing and triage behavior.
 
@@ -13,15 +13,18 @@ flowchart TD
     E1["Cloudflare Email Routing<br/>worker.email()"] --> P["parseEmail()<br/>src/core/parse-email.js"]
     E2["HTTP Webhook<br/>POST /inbound/email"] --> AUTH["verifyToken(INGEST_TOKEN)<br/>src/routes/auth.js"]
     AUTH --> P
-    P --> R["evaluatePreRules()<br/>src/core/rules.js"]
-    R -->|Rule matched| Q["shouldSuppressForQuietHours()<br/>src/core/rules.js"]
-    R -->|No rule match| AI["createModelInvoker() + fallback loop<br/>src/providers/index.js"]
-    AI --> V["Validate triage schema & account_type<br/>src/core/triage.js"]
+    P --> ENV["emailToEnvelope() / normalizeEnvelope()<br/>src/core/envelope.js"]
+    ENV --> OPT["Optional DedupeStore & ConversationBuffer<br/>sync-stores.js / conversation-buffer.js"]
+    OPT --> R["beforeRules + evaluatePreRules()<br/>src/core/rules.js"]
+    R -->|Rule matched| Q["shouldSuppressForQuietHours() + Cooldown<br/>rules.js / triage.js"]
+    R -->|No rule match| PR["PromptProfile composePrompt() or Legacy<br/>src/core/prompt-profile.js"]
+    PR --> AI["beforeModel + createModelInvoker() fallback<br/>src/providers/index.js"]
+    AI --> V["Validate schema, account_type & category policy<br/>src/core/triage.js"]
     V --> Q
-    Q -->|Urgent & not suppressed & not dryRun| D["dispatchNotifications()<br/>Promise.allSettled -> src/notifiers/index.js"]
-    Q -->|Non-urgent or suppressed| DONE["Return TriageResult"]
+    Q -->|Urgent & not suppressed & not dryRun| D["beforeNotify + dispatchNotifications()<br/>Promise.allSettled -> src/notifiers/index.js"]
+    Q -->|Non-urgent or suppressed| DONE["afterTriage -> Return TriageResult"]
     D --> DONE
-    P -.->|Unhandled error| ERR["notifyFailure()<br/>src/routes/inbound.js"]
+    P -.->|Unhandled error| ERR["onError / notifyFailure()<br/>context.js / routes/inbound.js"]
     AI -.->|All models failed| ERR
 ```
 
@@ -31,15 +34,22 @@ flowchart TD
 
 | Path | Responsibility |
 |------|----------------|
+| `src/index.js` | Package root export boundary re-exporting `core`, `providers`, `notifiers`, and `handleRequest` |
 | `src/worker.js` | Cloudflare Worker entry point (`fetch`, `email`) and legacy Pushover/helper exports |
 | `src/app.js` | Shared Web `Request` / `Response` router (`handleRequest`) used by Workers and Node.js |
-| `src/server.js` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore`) |
-| `src/core/config.js` | Token lifecycle (`getOrInitToken`, `rotateToken`), `DEFAULT_MODELS`, `VALID_ACCOUNT_TYPES`, `TRIAGE_SCHEMA`, `TRIAGE_SCHEMA_NO_SUMMARY`, `getTriageSchema` |
-| `src/core/store.js` | Store abstraction (`createKvStore`, `createMemoryStore`, `resolveStore`) |
-| `src/core/settings.js` | `DEFAULT_SETTINGS`, `DEFAULT_RULES`, merge/save/reset, `getNotificationTargets`, `dispatchNotifications` |
+| `src/server.js` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore` with `delete`) |
+| `src/core/index.js` | Core barrel export boundary (`./core` in `package.json` `exports`; `.` maps to `./src/index.js`) |
+| `src/core/config.js` | Token lifecycle (`getOrInitToken`, `rotateToken`), `DEFAULT_MODELS`, `VALID_ACCOUNT_TYPES`, `TRIAGE_SCHEMA`, `TRIAGE_SCHEMA_NO_SUMMARY`, `TRIAGE_SCHEMA_CATEGORIZED`, `TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY`, `getTriageSchema` |
+| `src/core/context.js` | `DEFAULT_TENANT_CONTEXT`, `resolveTenantContext`, `isDefaultTenant`, `tenantScopeKey`, `normalizeHooks`, `runLifecycleHook` |
+| `src/core/envelope.js` | Canonical `MessageEnvelope` / `EnvelopeBatch` (`VALID_SOURCE_KINDS`, `VALID_CONVERSATION_TYPES`, `parseSenderIdentity`, `formatEnvelopeSender`, `isEnvelopeBatch`, `isMessageEnvelope`, `normalizeEnvelope`, `emailToEnvelope`) |
+| `src/core/store.js` | Store abstraction (`createKvStore`, `createMemoryStore`, `resolveStore`) with optional `expirationTtl` and `delete(key)` |
+| `src/core/sync-stores.js` | `DedupeStore` & `SyncCursorStore` (`buildDedupeKey`, `buildCursorKey`, `createMemoryDedupeStore`, `createStoreBackedDedupeStore`, `createMemorySyncCursorStore`, `createStoreBackedSyncCursorStore`) |
+| `src/core/conversation-buffer.js` | Optional `ConversationBuffer` (`DEFAULT_BUFFER_CONFIG`, `resolveBatchMode`, `evaluateStructuralFilter`, `createConversationBuffer`) for chat burst coalescing, sliding context, noise filtering, and alert cooldown/escalation |
+| `src/core/prompt-profile.js` | `DEFAULT_PROMPT_PROFILE`, `normalizePromptProfile`, `projectProfileForDecisionModel`, `renderLegacyPrompt`, `composePrompt` |
+| `src/core/settings.js` | `DEFAULT_SETTINGS`, `DEFAULT_RULES` (incl. `alwaysUrgentConversations`, `ignoreConversations`), `promptProfile`, tenant-scoped storage keys, `getNotificationTargets`, `dispatchNotifications` (with optional `categories` / `targets` filtering) |
 | `src/core/parse-email.js` | Email parsing via `postal-mime`, RFC 2047 `decodeMimeHeader`, `stripHtml`, webhook JSON extraction, `parseEmailSimple` fallback |
-| `src/core/rules.js` | Deterministic pre-rules (`evaluatePreRules`), sender/keyword/regex matching, quiet hours (`shouldSuppressForQuietHours`) |
-| `src/core/triage.js` | `runTriage()` orchestration, prompt interpolation, sensitivity modifiers, schema validation, payload formatting |
+| `src/core/rules.js` | Deterministic pre-rules (`evaluatePreRules` for legacy emails, `MessageEnvelope`, and `EnvelopeBatch`), typed sender/conversation matchers (`matchesSenderPattern`, `matchesConversationPattern`), keyword/regex matching, quiet hours (`shouldSuppressForQuietHours` with `quietHoursOverride`) |
+| `src/core/triage.js` | `triageEnvelope()` & `runTriage()` orchestration, dedupe, lifecycle hooks, `PromptProfile`/legacy prompt selection, category policy enforcement, schema validation, cooldown tracking, payload formatting |
 | `src/core/notification-format.js` | Channel-agnostic title, `From:`/`To:` metadata, UTF-8/character truncation, markup escaping (`escapeMarkupBounded`) |
 | `src/providers/` | `PROVIDER_CATALOG` (`index.js`), `cloudflare.js`, `openai.js`, `anthropic.js`, `gemini.js`, JSON/Clef helpers (`utils.js`) |
 | `src/notifiers/` | `NOTIFIER_REGISTRY` (`index.js`) and 9 channel adapters (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`) |
@@ -47,7 +57,7 @@ flowchart TD
 | `src/ui/` | Minimal **single-page harness** (`settingsHtml.js`, `styles.js`, `targetScript.js`, `clientScript.js`) |
 | `src/*.d.ts`, `src/**/*.d.ts` | TypeScript declarations checked via `tsc --noEmit` (`checkJs: true`) |
 | `scripts/deploy-cloudflare.js` | Zero-GitHub Cloudflare deploy CLI (Wrangler OAuth, deploy, `stdin` secret setup) |
-| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
+| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `triage-pipeline`, `envelope`, `conversation-buffer`, `prompt-profile`, `sync-stores`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
 
 ---
 
@@ -68,23 +78,30 @@ flowchart TD
 3. **Fallback:** `parseEmailSimple()` extracts `From:`, `To:`, `Subject:`, and stripped body if `PostalMime.parse` throws.
 
 ### Pre-Rules & Quiet Hours (`src/core/rules.js`)
-`evaluatePreRules(email, settings)` checks rules before calling any AI model in strict precedence:
-1. `neverUrgentSenders` → `is_urgent: false` (`AUTOMATED`)
-2. `ignoreKeywords` → `is_urgent: false` (`AUTOMATED`)
-3. `alwaysUrgentSenders` → `is_urgent: true` (`PERSONAL`)
-4. `urgentKeywords` → `is_urgent: true` (`WORK`)
+`evaluatePreRules(input, settings)` accepts legacy emails, canonical `MessageEnvelope`, or `EnvelopeBatch` (`messages` only, excluding already-triaged `contextMessages`) in strict precedence:
+1. `neverUrgentSenders` (for a batch: matches only when all new messages match) → `is_urgent: false` (`AUTOMATED`, `priority: 0`)
+2. `ignoreConversations` → `is_urgent: false` (`AUTOMATED`, `priority: 0`)
+3. `ignoreKeywords` → `is_urgent: false` (`AUTOMATED`, `priority: 0`)
+4. `alwaysUrgentSenders` (for a batch: matches when any new message matches) → `is_urgent: true` (`PERSONAL`, `priority: 3`)
+5. `alwaysUrgentConversations` → `is_urgent: true` (`WORK`, `priority: 3`)
+6. `urgentKeywords` → `is_urgent: true` (`WORK`, `priority: 2`)
 
-- **Sender patterns (`matchesSenderPattern`):** Exact address (`a@b.com`), `@domain`, bare domain/subdomain (`domain.com`), and `*` wildcards.
+- **Sender patterns (`matchesSenderPattern`):** Exact address (`a@b.com`), `@domain`, bare domain/subdomain (`domain.com`), `*` wildcards, untyped `id`/`handle`/`displayName` matching, and typed prefixes (`id:`, `handle:`, `name:`, `email:`).
+- **Conversation patterns (`matchesConversationPattern`):** Exact `id`, case-insensitive `name`, `*` wildcards, and typed prefixes (`id:`, `type:`, `name:`).
 - **Keyword patterns (`matchesKeyword`):** Case-insensitive substring or `/pattern/flags` regex evaluated against `subject + "\n" + body`.
-- **Quiet hours (`shouldSuppressForQuietHours`):** Checks `[start, end)` (`HH:MM`, handling overnight wraparound `start > end`) adjusted by `timezoneOffsetMinutes`. Suppresses AI-classified urgent alerts; bypasses suppression only for `source === "rule"` when `allowPriorityRules !== false`.
+- **Quiet hours (`shouldSuppressForQuietHours`):** Checks `[start, end)` (`HH:MM`, handling overnight wraparound `start > end`) adjusted by `timezoneOffsetMinutes`. Suppresses AI-classified urgent alerts; bypasses suppression for `source === "rule"` when `allowPriorityRules !== false` or when a matched `PromptProfile` category sets `quietHoursOverride: true`.
 
-### AI Classification & Fallback (`src/core/triage.js`)
-When no pre-rule matches:
-1. `buildPrompt()` interpolates `{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, and `{{date}}` into `settings.urgencyPrompt` (appending the email block if no placeholders appear), adds `sensitivity` guidance (`high` or `low`), and adds a non-summarization directive when `settings.summarize === false`.
-2. `getConfiguredModels(env, settings)` resolves model order from `settings.aiModels` → `env.AI_MODELS` → `DEFAULT_MODELS`.
-3. `runTriage()` iterates models sequentially, validating `getTriageSchema(settings.summarize !== false)` and `VALID_ACCOUNT_TYPES` (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), throwing an aggregated error only if all models fail.
-4. When `settings.summarize === false` or a model (such as `@cf/cloudflare/clef`) returns an empty `summary`, `_meta.summarized` becomes `false` and `formatNotificationPayload()` passes the full bounded email body with `From:`/`To:` metadata instead of a summary.
-5. `TriageResult._meta` records `model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, and `dispatch`.
+### Multi-Source Envelopes, Buffering, Categorized Prompts & AI Fallback
+- **`TenantContext` & Lifecycle Hooks (`src/core/context.js`):** Defaults to `{ orgId: "default", userId: "default", accountId: "default" }` (preserving the legacy `"settings"` storage key); supports `beforeRules`, `beforeModel` (prompt rewrite or `{ verdict }` short-circuit), `afterTriage`, `beforeNotify`, and error-isolated `onError`.
+- **`ConversationBuffer` (`src/core/conversation-buffer.js`):** Optional per-conversation chat buffer with stateless immediate bypass for email/non-buffered kinds, structural noise pre-filters (`system_event`, `empty_message`, `muted_conversation`, `unmentioned_group` with mention/reply/VIP/burst exceptions), urgent fast-path flush, `debounceMs`/`maxWaitMs`/`maxBatchSize` windowing, TTL/size-bounded sliding `contextMessages`, and alert cooldown with priority escalation.
+- **`DedupeStore` & `SyncCursorStore` (`src/core/sync-stores.js`):** In-memory and `StateStore`-backed adapters scoped by tenant/account (`expirationTtl` enforced on `createKvStore` and `createMemoryStore`).
+- **AI Classification (`src/core/triage.js`, `src/core/prompt-profile.js`):**
+  1. `triageEnvelope()` selects `composePrompt()` when a `PromptProfile` is configured (unless overridden by a custom raw `urgencyPrompt`) or for default chat envelopes/batches, and `renderLegacyPrompt()` otherwise (preserving v1 `{{sender}}`, `{{subject}}`, `{{body}}`, `{{to}}`, `{{date}}` markers). `runTriage()` wraps email inputs via `emailToEnvelope()` and delegates to `triageEnvelope()`.
+  2. `getConfiguredModels(env, settings)` resolves model order from `settings.aiModels` → `env.AI_MODELS` → `DEFAULT_MODELS`.
+  3. `triageEnvelope()` iterates models sequentially, validating `getTriageSchema(settings.summarize !== false, { categorized })` and `VALID_ACCOUNT_TYPES` (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), applying `PromptProfile` category policies (`notify: "always" | "never"`, `quietHoursOverride`, `targetFilter`), and throwing an aggregated error only if all models fail.
+  4. When `settings.summarize === false` or a model (such as `@cf/cloudflare/clef`) returns an empty `summary`, `_meta.summarized` becomes `false` and `formatNotificationPayload()` passes the full bounded body (or chronological chat transcript).
+  5. `TriageResult` includes `priority`, `category_id`, and `confidence`, and `_meta` records `model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `suppressedByCooldown`, `deduplicated`, `quietHoursOverride`, `categoryId`, `priority`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, `tenant`, and `dispatch`.
+- **Package export boundaries (`package.json`):** Exposes `.` (`./src/index.js`), `./core`, `./providers`, `./notifiers`, `./app`, `./server`, and `./worker`.
 
 ---
 
@@ -106,7 +123,7 @@ All text responses pass through `parseModelJson()` (`src/providers/utils.js`), s
 ## Notification Layer (`src/notifiers/` & `src/core/settings.js`)
 
 - **Target resolution:** `getNotificationTargets(env)` reads `settings.notificationTargets`, falling back to a legacy Pushover target from `env.PUSHOVER_APP_TOKEN` and `env.PUSHOVER_USER_KEY` when none are saved.
-- **Dispatch:** `dispatchNotifications(env, payload)` filters targets with `enabled !== false` and matching `accountTypes` (when non-empty), then runs all active targets concurrently via `Promise.allSettled()` so one failure stays isolated.
+- **Dispatch:** `dispatchNotifications(env, payload, options)` uses `options.targets` when provided or resolves targets via `getNotificationTargets(env, options.tenant)`, filters targets with `enabled !== false`, matching `accountTypes` (when non-empty), and matching `categories` (when non-empty and `payload.categoryId` is set), then runs all active targets concurrently via `Promise.allSettled()` so one failure stays isolated.
 - **Channels (`NOTIFIER_REGISTRY`):** `ntfy`, `pushover`, `telegram` (plus `fetchTelegramChats` for `getUpdates`), `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`.
 - **Full-message channel formatting (`summarized === false`):** `src/core/notification-format.js` (`buildEmailTitle`, `buildMetadataLines`, `buildFooterLines`, `composeBoundedMessage`, `escapeMarkupBounded`) preserves headers/footers while bounding bodies to channel limits:
   - **Bark (`bark.js`):** Title `120` chars, `From: ... | To: ...` native `subtitle` (`180` chars, overflowing full metadata lines to body header if longer), `3500`-char body, switches to `application/x-www-form-urlencoded` POST body when query length exceeds `1000`.

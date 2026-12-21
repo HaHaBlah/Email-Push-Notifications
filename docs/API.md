@@ -53,7 +53,7 @@ All `/settings*` routes require `ADMIN_TOKEN` (`401 Unauthorized` otherwise).
 | Method | Path | Behavior |
 |--------|------|----------|
 | `GET` | `/settings` | Serves the HTML **single-page harness** by default, or `{ ...settings, _meta: { ingestToken } }` when `Accept` includes `application/json` |
-| `POST` | `/settings` | Partial merge update (normalizing `rules` and `notificationTargets`); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
+| `POST` | `/settings` | Partial merge update (normalizing `rules` including `alwaysUrgentConversations` / `ignoreConversations`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
 | `GET` | `/settings/export` | Downloads settings JSON (`Content-Disposition: attachment; filename="email-triage-settings.json"`) |
 | `POST` | `/settings/import` | Merges and saves exported settings JSON; returns `200` `{ "success": true, "settings": ... }` |
 | `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS` (`{ "keepTargets": true }` preserves `notificationTargets`); returns `200` `{ "success": true, "settings": ... }` |
@@ -96,16 +96,25 @@ Calls Telegram's `getUpdates` API using `{ "botToken": "..." }` to list recent `
   "account_type": "WORK",
   "reason": "Direct request requiring approval today.",
   "summary": "Sender asked for contract approval before 5pm.",
+  "priority": 2,
+  "category_id": "work_blocker",
+  "confidence": 0.92,
   "_meta": {
     "model": "cloudflare/auto",
     "provider": "cloudflare",
     "source": "ai",
     "matchedRule": null,
     "suppressedByQuietHours": false,
+    "suppressedByCooldown": false,
+    "deduplicated": false,
+    "quietHoursOverride": false,
+    "categoryId": "work_blocker",
+    "priority": 2,
     "dispatched": true,
     "summarized": true,
     "fallbackAttempts": 0,
     "durationMs": 412,
+    "tenant": { "orgId": "default", "userId": "default", "accountId": "default" },
     "dispatch": {
       "total": 1,
       "sent": 1,
@@ -116,6 +125,8 @@ Calls Telegram's `getUpdates` API using `{ "botToken": "..." }` to list recent `
   }
 }
 ```
+
+`_meta.source` is `"ai"`, `"rule"`, `"hook"` (when short-circuited by `beforeModel`), or `"dedupe"` (when skipped by `DedupeStore`). When using legacy v1 prompts without a `PromptProfile`, `category_id` is `null`, `confidence` is `null` unless supplied by the model, and `priority` falls back to rule priority or `settings.defaultPriority` (`0` when non-urgent).
 
 ---
 

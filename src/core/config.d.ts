@@ -25,6 +25,9 @@ export declare const TRIAGE_SCHEMA_NO_SUMMARY: {
   additionalProperties: boolean;
 };
 
+export declare const TRIAGE_SCHEMA_CATEGORIZED: Record<string, any>;
+export declare const TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY: Record<string, any>;
+
 export declare const getOrInitToken: ConfigModule["getOrInitToken"];
 export declare const rotateToken: ConfigModule["rotateToken"];
 export declare const getConfiguredModels: ConfigModule["getConfiguredModels"];
