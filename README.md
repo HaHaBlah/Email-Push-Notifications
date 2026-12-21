@@ -67,6 +67,7 @@ See [`package.json`](package.json) for all available scripts (`test`, `deploy`, 
 - [Code Review Guide](docs/CODE_REVIEW.md) — shift-left review layers, **evidence packets**, Conventional Comments, and checklists.
 - [Contributing Guide](docs/CONTRIBUTING.md) — PR workflow, coding standards, **offline** testing rules, and doc sync triggers.
 - [Project Plan](docs/PLAN.md) — product scope and Phases 1–8 checklists.
+- [User E2E Testing Plan](docs/E2E_TESTING.md) — stage-by-stage **live** **canary** runbooks (Stages 1–2) and planned UAT **sign-off** contracts (Stages 3–5).
 - [Agent Instructions](AGENTS.md) — repo entry rules, doc triggers, guardrails, and execution workflow.
 - [Automated Review Policy](REVIEW.md) — **clean-context review** procedure, **risk tiers**, invariants, and learned rules.
 - [Security Policy](.github/SECURITY.md) — private vulnerability reporting and token/prompt security model.

@@ -9,6 +9,7 @@ Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --t
 - Before editing modules, pipeline stages, bindings, storage, providers, notifiers, or routes — read and sync `docs/ARCHITECTURE.md` in the same commit.
 - When designing or implementing planned Phases 5–8 (multi-source envelopes, chat buffering, categorized prompts, multi-hoster/mobile/SaaS ports) — read `docs/TARGET_ARCHITECTURE.md`.
 - When executing a phase or checking roadmap scope — read `docs/PLAN.md` and check off completed tasks in the same commit.
+- When running **live** user E2E checks, closing a stage **sign-off**, or updating manual test probes — read and sync `docs/E2E_TESTING.md`.
 - For every **clean-context review**, **risk tier** check, or regression-rule update — read `REVIEW.md`.
 - When HTTP routes, auth tokens/headers, or request/response schemas change — read and sync `docs/API.md`.
 - When setup, env vars, bindings, observability, or rollback change — read and sync `docs/DEPLOYMENT.md` and `README.md`.
@@ -30,7 +31,7 @@ Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --t
 4. Deliver an **evidence packet** citing exact `npm run check` counts, tests added/updated, **risk tier**, and docs synced. *Done when every claim in the handoff cites verified output from this session.*
 
 ### Phase execution
-When executing a phase from `docs/PLAN.md`, complete every task in the active phase in one session (pausing only for missing requirements or denied permissions), check off completed `docs/PLAN.md` tasks, complete Steps 1–4 above, and commit (`git add -A && git commit -m "<phase summary>"`).
+When executing a phase from `docs/PLAN.md`, complete every task in the active phase in one session (pausing only for missing requirements or denied permissions), check off completed `docs/PLAN.md` tasks, promote the active phase's acceptance contract in `docs/E2E_TESTING.md` into verified executable probes, complete Steps 1–4 above, and commit (`git add -A && git commit -m "<phase summary>"`).
 
 ### Regression fixes
 Add an **offline** regression test in `test/` that fails before the fix and passes after; for any recurring failure class, append a 1-line check to **Learned Rules** in `REVIEW.md`.
