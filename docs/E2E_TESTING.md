@@ -1,0 +1,114 @@
+# User End-to-End Testing Plan
+
+Stage-by-stage **live** verification runbooks (Stages 1–2, implemented today) and planned **sign-off** contracts (Stages 3–5). Automated mocked checks remain in `npm run check`; deploy flags, CLI troubleshooting, and rollback commands live in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md); route contracts and schemas live in [`docs/API.md`](./API.md).
+
+## Leading Words & Feedback Loop
+
+- **offline** — deterministic mocked `npm run check` gate (`eslint`, `wrangler types && tsc --noEmit`, `node --test`).
+- **live** — real runtime, real LLM provider, real transport, and real device notification.
+- **canary** — isolated staging Worker (`--name email-triage-canary`) or local Node port, disposable push channel (e.g., private `ntfy` topic or test Telegram group), and **synthetic** payloads.
+- **`green` / `red`** — binary observable outcome: positive probes deliver as specified (`green`); auth, noise, and suppression probes reject or stay silent (`red`).
+- **sign-off** — exhaustive exit gate closing a stage before advancing.
+
+When any **live** probe fails, add an **offline** regression test in `test/` (plus a 1-line check in [`REVIEW.md#learned-rules`](../REVIEW.md#learned-rules) for recurring failure classes) before closing **sign-off**.
+
+---
+
+## Shared Pre-Flight & Canary Setup
+
+1. Confirm `npm run check` exits `0`.
+2. Provision an isolated **canary** target (Worker `--name email-triage-canary` or local `src/server.js` with a temp `dataFile`) and a disposable push channel (e.g., `https://ntfy.sh/YOUR_UNIQUE_TOPIC` plus one mobile channel you rely on).
+3. Keep credentials in `.dev.vars` or Wrangler secrets (`npx wrangler secret put`), using **synthetic** domains and dummy tokens (`example.com`, `test-admin-token`) in saved logs.
+4. Export current config via `GET /settings/export` before mutating rules or prompts.
+5. Keep `npm run tail` (Cloudflare Workers) or server stdout (Node.js) open during every probe so silent model fallback errors surface immediately.
+
+---
+
+## Stage 1 — v1 Baseline: Deploy, UI, Email Ingest, Rules, Multi-Provider & Push
+
+*Status: **Implemented (Phases 1–4)** — runnable today.*
+
+### Entry Paths & First-Run Setup
+- **Option A (`npm run quick-deploy`):** Provisions `SETTINGS_KV` / `AI`, creates missing `ADMIN_TOKEN` / `INGEST_TOKEN` secrets while preserving existing ones, and prints URLs. See [`docs/DEPLOYMENT.md#option-a-zero-github-one-command-deploy-recommended`](./DEPLOYMENT.md#option-a-zero-github-one-command-deploy-recommended).
+- **Option B (Deploy to Cloudflare Workers button):** Provisions `SETTINGS_KV` and `AI` from [`wrangler.jsonc`](../wrangler.jsonc) but does **not** pin tokens. Pin `ADMIN_TOKEN` in **Cloudflare Dashboard → Workers & Pages → Settings → Variables and Secrets** (or `npx wrangler secret put ADMIN_TOKEN`), then open `/settings?token=<ADMIN_TOKEN>` (`GET /settings` without a token returns `401 Unauthorized`).
+- **Gateway check:** Clear **AI Gateway ID (optional)** (defaults to `email-triage`) and click **Save All Settings** if that gateway does not exist on your Cloudflare account.
+
+### Stage 1 Probes
+
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 1.1 | **Deploy & token idempotency** | Run `npm run quick-deploy -- --name email-triage-canary` twice (or restart `startNodeServer` with `dataFile`). Hit `/settings` and `POST /inbound/email` without tokens. | Second deploy preserves tokens (`ADMIN_TOKEN` still returns `200`, `green`); unauthenticated requests return `401` (`red`). |
+| 1.2 | **Settings UI & backup round-trip** | In `/settings`, click **Add Target**, configure **canary** channel (use **Detect Chat ID** for Telegram), click **Save All Settings**, reload page, click **Export JSON**, click **Reset Defaults** (keeps targets), then re-import via `POST /settings/import`. Rotate `INGEST_TOKEN`: click **Rotate Ingest Token** for store-generated tokens (Option B / unpinned Node.js), or run `npx wrangler secret put INGEST_TOKEN` / `npm run quick-deploy -- --name email-triage-canary --rotate-tokens` for env-pinned tokens (Option A / Option C; `rotateToken()` does not override `env.INGEST_TOKEN`). | Fields survive reload, backup re-imports cleanly, targets remain after reset (`green`); after rotation matching your token mode, old ingest URL returns `401` (`red`) and new URL works (`green`). |
+| 1.3 | **Delivery, escaping & full-body mode** | Click target **Test** (or `POST /test/notify/:targetId`) for static delivery smoke (`defaultPayload`). Uncheck **Summarize email with AI** (`summarize: false`), raise **Max Body Characters** (default `2000`, e.g., to `5000`), click **Save All Settings**, and run **Test Full Pipeline** / `POST /test/inbound` with subject/body containing `<script>&"emoji 🚨"` and `>2500` chars (check both summarized and unsummarized modes if testing Slack escaping). Restore defaults and save. | Static target test and pipeline push arrive in `<15s` with intact HTML/mrkdwn/UTF-8 (`green`); full-body mode preserves `From:`/`To:` header and footer within channel limits (`green`). |
+| 1.4 | **Real LLM & fallback loop** | Run **Sample: Urgent Reply**, **Sample: Newsletter**, and **Sample: Outage** via **Test AI Dry Run** (repeat on any BYO provider configured). Prepend an invalid model name in **Models (comma-separated fallback order):** (`aiModels`), save, and re-run (inspect JSON/Network response for `_meta.fallbackAttempts`). | Dry runs send `0` pushes (`red`); real model returns valid JSON classification; invalid first model falls back with `_meta.fallbackAttempts === 1` (`green`). |
+| 1.5 | **Pre-rules & wall-clock quiet hours** | Add one sender to both `neverUrgentSenders` and `alwaysUrgentSenders`. Enable quiet hours covering current local time (`timezoneOffsetMinutes`). Run `/test/inbound` (inspect JSON/Network response for `_meta.suppressedByQuietHours`) for (a) dual-listed sender, (b) AI-urgent email, (c) `alwaysUrgentSenders`-only sender. | (a) `_meta.matchedRule.rule === "neverUrgentSenders"`, `0` pushes (`red`); (b) `_meta.suppressedByQuietHours: true`, `0` pushes (`red`); (c) bypasses quiet hours when `allowPriorityRules` is enabled and delivers push (`green`). |
+| 1.6 | **Real external email transport** | Send real plain-text, HTML-only, non-ASCII UTF-8 subject, and forwarded emails via `POST /inbound/email` (CloudMailin/Resend Inbound or `curl`) and/or Cloudflare Email Routing (`worker.email()`). | Urgent mail delivers cleanly formatted push with no raw HTML/MIME artifacts (`green`); newsletter stays silent (`red`). |
+| 1.7 | **Failure alerting & rollback drill** | With `notifyOnError` enabled, temporarily break provider key/models and send a **canary** email. Then execute `npx wrangler rollback` (or `git revert`). | `Email Triage Failed` arrives without hiding root `500`/log error (`green`); rollback restores healthy Worker (`green`). |
+
+**Stage 1 sign-off:** Every probe `1.1–1.7` passes `green`/`red` on at least one **live** runtime (`src/worker.js` or `src/server.js`) and one real mobile push target, with cleanup or rollback verified.
+
+---
+
+## Stage 2 — Phase 5 Core: Multi-Source Envelopes, Categorized Prompts, Buffering & Exports
+
+*Status: **Implemented (Phase 5)** — partial HTTP/JSON surface + headless core today.*
+
+### Current Surface Boundaries
+- **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /inbound/email`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`.
+- **Headless core only (no HTTP route until Phase 6):** Lifecycle hooks, `ConversationBuffer`, `DedupeStore` / `SyncCursorStore`, chat/event/notification envelopes, and `EnvelopeBatch`.
+- **Verified quirks in v1 UI:**
+  - In `src/core/envelope.js`, email `conversation.name` is `subject` and `conversation.id` is `threadId || messageId || subject || "default"`. Current HTTP/Email Routing callers (`src/routes/inbound.js`, `src/routes/diagnostics.js`, `src/worker.js`) do not yet forward `parsed.messageId` into `runTriage()`, so `conversation.id` falls back to `subject` today; use `name:<subject-substring>` so rules stay valid once `messageId` is wired in Phase 6.
+  - Clicking **Save All Settings** preserves `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, and `ignoreConversations`, but rebuilds `notificationTargets` via `readTargetCard()` and drops target `categories`. Seed target `categories` via `POST /settings` *after* UI target saves until Phase 6 extends the UI.
+  - Before PR merge, Deploy button and `npx` point at `main`; run `npm run quick-deploy -- --name email-triage-canary` from the branch checkout to test unreleased commits.
+
+### Stage 2 Probes
+
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 2.1 | **Zero-regression v1 upgrade** | Deploy Phase 5 over the Stage 1 **canary** store without editing `"settings"`. Re-run probes `1.2` and `1.6`. | Existing `urgencyPrompt` and targets work unchanged; response adds `priority`, `category_id`, `confidence`, and `_meta.tenant` (`green`). |
+| 2.2 | **Live `PromptProfile`, override & routing** | `POST /settings` with `preferPromptProfile: true`, `promptProfile` (`critical_security` `notify: "always"` + `quietHoursOverride: true`; `work_blocker` `notify: "if_urgent"`; `newsletter_noise` `notify: "never"`), and two `ntfy` targets (one filtered to `categories: ["critical_security"]`). Enable quiet hours covering now and run `/test/ai` + `/test/inbound` for all three scenarios. | `critical_security` bypasses quiet hours and hits both targets (or only `targetFilter.targetIds` when set, `green`); `work_blocker` sets `suppressedByQuietHours: true` (`red`); `newsletter_noise` returns `is_urgent: false`, `priority: 0` (`red`). |
+| 2.3 | **Conversation rules, prompt fallback & reset** | Save `alwaysUrgentConversations: ["name:Project Falcon"]` and `ignoreConversations: ["name:digest-ignore"]` via `POST /settings`; test matching subjects via `/test/ai` (inspect JSON/Network response, since UI `formatVerdict()` omits `priority` and `category_id`). Save a custom `urgencyPrompt` with `preferPromptProfile: false`, run `/test/ai`, then click **Reset Defaults**. | Priority rule returns `via rule:alwaysUrgentConversations` (`priority: 3`, `green`); ignore rule returns `is_urgent: false` (`red`); custom prompt reverts `category_id` to `null` (`green`); reset sets `promptProfile: null`, clears conversation arrays, and keeps targets (`green`). |
+| 2.4 | **Headless chat burst, context, cooldown & dedupe** | Run a local Node **canary** script importing `outlook-email-pushover/core`, `outlook-email-pushover/providers`, and `outlook-email-pushover/notifiers` against a **live** LLM and **canary** push target: (a) ingest *"hey"*, *"u awake?"*, *"prod db is down"* within `debounceMs`; (b) send same-priority urgent follow-up inside `alertCooldownMs`; (c) send `priority: 3` escalation; (d) send *"actually nvm fixed"*; (e) replay same `messageId` via `DedupeStore`. | (a) `1` LLM call and `1` push (`green`); (b) `suppressedByCooldown: true` (`red`); (c) escalation pushes (`green`); (d) `RECENT CONTEXT` yields `0` pushes (`red`); (e) replay returns `_meta.deduplicated: true` with `0` LLM calls (`red`). |
+| 2.5 | **Package export boundaries** | From an external temp directory or `node --input-type=module`, import `outlook-email-pushover`, `outlook-email-pushover/core`, `outlook-email-pushover/providers`, `outlook-email-pushover/notifiers`, and `outlook-email-pushover/app`, and run a synthetic `triageEnvelope` against a live provider. | Every export subpath resolves cleanly in Node ESM with zero internal-path imports (`green`). |
+
+**Stage 2 sign-off:** Probes `2.1–2.5` pass `green`/`red` against real LLM and **canary** push delivery, confirming zero regressions over Stage 1.
+
+---
+
+## Planned Stage Acceptance Contracts (Stages 3–5)
+
+Promote each contract below into executable probes (matching `src/` routes, UI labels, and flags) in the same commit that implements its phase in [`docs/PLAN.md`](./PLAN.md).
+
+### Stage 3 — Phase 6: Multi-Hoster, Durable Storage, UI & `POST /inbound/message`
+*First full multi-source user-testable milestone.*
+
+- **Real-world gaps to prove:**
+  - Upgraded `/settings` UI edits `PromptProfile` categories, `preferPromptProfile`, `alwaysUrgentConversations` / `ignoreConversations`, and per-target `categories` without dropping fields on **Save All Settings**; `POST /test/message` + UI chat form exercises non-email envelopes without `curl`.
+  - `POST /inbound/message` enforces `INGEST_TOKEN` (`401` `red`), accepts real payloads from Apple Shortcuts, Android Tasker, or n8n, handles malformed/oversized input safely, and suppresses retries via wired `DedupeStore`.
+  - Upstash Redis (Vercel) and SQL/D1 persist settings, dedupe TTLs, and cursors across serverless cold starts; Docker volume restart preserves state (plus optional local Ollama); Deno Deploy handles HTTP routes identically.
+  - Cloudflare Durable Object `alarm()` coalesces multi-request chat bursts accurately without KV eventual-consistency races, while KV-only email deploys keep working without a DO binding.
+- **Stage 3 sign-off:** One external automation delivers a real non-email message to phone push, `/settings` edits all Phase 5 fields losslessly, DO `alarm()` coalesces multi-request bursts, and container/cold-start restarts retain state.
+
+### Stage 4 — Phase 7: Direct Email & Chat Connectors (Telegram MTProto First)
+*First real-account end-to-end milestone.*
+
+- **Real-world gaps to prove:**
+  - **Telegram Personal Account (MTProto):** Real `api_id`/`api_hash` + phone/2FA login; encrypted session persists in `SecretVault` across restart with zero re-login; **read-only guarantee** (no outgoing messages or unintended read receipts); live DM, `@mention`, reply-to-me, unmentioned group chatter (dropped before LLM), muted chat, burst coalescing, and FloodWait/reconnect recovery.
+  - **Direct email connectors:** OAuth consent + silent token refresh after expiry; MS Graph subscription renewal + `/delta` cursor catch-up; Gmail Testing-mode (`<=100` users) `history.list` / Pub/Sub sync; JMAP push; IMAP IDLE reconnect after timeout.
+  - **Follow-on chat/event connectors:** Slack Events signing-secret rejection (`401` `red`); Discord Bot Gateway reconnect + `MessageContent` intent; Matrix bridge (`mautrix-whatsapp`) → `POST /inbound/message`; ops webhook immediate bypass.
+  - **Secret boundary probe:** `GET /settings` and `GET /settings/export` omit MTProto sessions, OAuth refresh tokens, and `SecretVault` entries (`red` if any leak).
+- **Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
+
+### Stage 5 — Phase 8: Local Decision Cascade, Mobile SDK Bridge & Multi-Tenant Readiness
+
+- **Real-world gaps to prove:**
+  - Two-stage cascade resolves clear-cut noise locally (`0` cloud LLM tokens, `green`) and escalates ambiguous `[lowThreshold, highThreshold]` items accurately (`green`).
+  - Separate mobile repo device tests cover physical iOS (`UNUserNotificationCenter`, APNs wakeup, Keychain persistence) and Android (`NotificationListenerService` for Discord/WhatsApp/SMS under screen-off / Doze), plus `groupKey` collapsing/updates.
+  - Multi-tenant isolation (`orgA/user1` vs `orgB/user2`) prevents cross-tenant leakage across settings, dedupe, cursors, and secrets (`red`); `orgLockedPolicies` cannot be weakened by `userOverrides` (`red`); `AuthProvider` rejects unauthenticated or wrong-role access (`red`).
+- **Stage 5 sign-off:** Local cascade telemetry verifies cost savings + escalation accuracy, physical mobile background delivery holds under Doze, and every cross-tenant negative probe stays `red`.
+
+---
+
+## Cleanup
+
+Delete temporary **canary** Workers (`npx wrangler delete --name email-triage-canary`) and disposable Email Routing / webhook integrations when finished, or restore production state via `npx wrangler rollback` and `POST /settings/import`.
