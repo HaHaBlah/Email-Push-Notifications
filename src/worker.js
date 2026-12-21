@@ -5,9 +5,10 @@ import { invokeModel } from "./providers/cloudflare.js";
 import { getSettings, saveSettings, dispatchNotifications, getNotificationTargets } from "./core/settings.js";
 import { sendPushover } from "./notifiers/index.js";
 import { handleRequest } from "./app.js";
-import { notifyFailure } from "./routes/inbound.js";
+import { notifyFailure, resolveDedupeStore } from "./routes/inbound.js";
+import { ConversationBufferDO } from "./runtimes/cloudflare-do-buffer.js";
 
-export { parseEmail, getOrInitToken, runTriage, invokeModel, getSettings, saveSettings, dispatchNotifications, getNotificationTargets };
+export { parseEmail, getOrInitToken, runTriage, invokeModel, getSettings, saveSettings, dispatchNotifications, getNotificationTargets, ConversationBufferDO };
 
 export async function sendPushoverAlert(env, payload) {
   const targets = await getNotificationTargets(env);
@@ -37,6 +38,8 @@ export default {
         settings,
         to: parsed.to,
         date: parsed.date,
+        messageId: parsed.messageId,
+        dedupeStore: resolveDedupeStore(env),
         dispatchNotifications
       });
     } catch (err) {

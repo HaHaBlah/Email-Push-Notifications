@@ -1,6 +1,6 @@
 # User End-to-End Testing Plan
 
-Stage-by-stage **live** verification runbooks (Stages 1–2, implemented today) and planned **sign-off** contracts (Stages 3–5). Automated mocked checks remain in `npm run check`; deploy flags, CLI troubleshooting, and rollback commands live in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md); route contracts and schemas live in [`docs/API.md`](./API.md).
+Stage-by-stage **live** verification runbooks (Stages 1–5, all implemented in `src/`). Automated mocked checks remain in `npm run check`; deploy flags, CLI troubleshooting, and rollback commands live in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md); route contracts and schemas live in [`docs/API.md`](./API.md).
 
 ## Leading Words & Feedback Loop
 
@@ -51,14 +51,13 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 
 ## Stage 2 — Phase 5 Core: Multi-Source Envelopes, Categorized Prompts, Buffering & Exports
 
-*Status: **Implemented (Phase 5)** — partial HTTP/JSON surface + headless core today.*
+*Status: **Implemented (Phases 5–8)** — HTTP/JSON routes + headless core/connectors available today.*
 
 ### Current Surface Boundaries
-- **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /inbound/email`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`.
-- **Headless core only (no HTTP route until Phase 6):** Lifecycle hooks, `ConversationBuffer`, `DedupeStore` / `SyncCursorStore`, chat/event/notification envelopes, and `EnvelopeBatch`.
-- **Verified quirks in v1 UI:**
-  - In `src/core/envelope.js`, email `conversation.name` is `subject` and `conversation.id` is `threadId || messageId || subject || "default"`. Current HTTP/Email Routing callers (`src/routes/inbound.js`, `src/routes/diagnostics.js`, `src/worker.js`) do not yet forward `parsed.messageId` into `runTriage()`, so `conversation.id` falls back to `subject` today; use `name:<subject-substring>` so rules stay valid once `messageId` is wired in Phase 6.
-  - Clicking **Save All Settings** preserves `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, and `ignoreConversations`, but rebuilds `notificationTargets` via `readTargetCard()` and drops target `categories`. Seed target `categories` via `POST /settings` *after* UI target saves until Phase 6 extends the UI.
+- **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /test/message`, `POST /inbound/email`, `POST /inbound/message`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`, and forwards `parsed.messageId` into `runTriage()` with `DedupeStore` wired on inbound routes.
+- **Library modules implemented (Phase 7):** `SecretVault`, `SyncCursorStore`, and direct OAuth/MTProto/webhook connectors are available via `outlook-email-pushover/connectors` and `outlook-email-pushover/core` (mount behind `INGEST_TOKEN` or your host route).
+- **Verified notes:**
+  - `/settings` now edits `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, `ignoreConversations`, and target `categories` losslessly on **Save All Settings** (Phase 6).
   - Before PR merge, Deploy button and `npx` point at `main`; run `npm run quick-deploy -- --name email-triage-canary` from the branch checkout to test unreleased commits.
 
 ### Stage 2 Probes
@@ -80,32 +79,39 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 Promote each contract below into executable probes (matching `src/` routes, UI labels, and flags) in the same commit that implements its phase in [`docs/PLAN.md`](./PLAN.md).
 
 ### Stage 3 — Phase 6: Multi-Hoster, Durable Storage, UI & `POST /inbound/message`
-*First full multi-source user-testable milestone.*
+*Status: **Implemented (Phase 6)** — runnable today.*
 
-- **Real-world gaps to prove:**
-  - Upgraded `/settings` UI edits `PromptProfile` categories, `preferPromptProfile`, `alwaysUrgentConversations` / `ignoreConversations`, and per-target `categories` without dropping fields on **Save All Settings**; `POST /test/message` + UI chat form exercises non-email envelopes without `curl`.
-  - `POST /inbound/message` enforces `INGEST_TOKEN` (`401` `red`), accepts real payloads from Apple Shortcuts, Android Tasker, or n8n, handles malformed/oversized input safely, and suppresses retries via wired `DedupeStore`.
-  - Upstash Redis (Vercel) and SQL/D1 persist settings, dedupe TTLs, and cursors across serverless cold starts; Docker volume restart preserves state (plus optional local Ollama); Deno Deploy handles HTTP routes identically.
-  - Cloudflare Durable Object `alarm()` coalesces multi-request chat bursts accurately without KV eventual-consistency races, while KV-only email deploys keep working without a DO binding.
-- **Stage 3 sign-off:** One external automation delivers a real non-email message to phone push, `/settings` edits all Phase 5 fields losslessly, DO `alarm()` coalesces multi-request bursts, and container/cold-start restarts retain state.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 3.1 | **Lossless `/settings` UI for Phase 5/6 fields** | Edit `alwaysUrgentConversations`, `ignoreConversations`, `preferPromptProfile`, `promptProfile` categories, and per-target `categories`, save, reload, and export JSON. | All fields survive reload and **Save All Settings** never drops target `categories` (`green`). |
+| 3.2 | **`POST /inbound/message` auth, limits & dedupe** | Call `POST /inbound/message` without token (`401`), with oversized body (`413`), invalid JSON (`400`), valid shorthand/envelope payload, and exact replay with same `messageId`. | Auth/size/schema rejects fire cleanly (`red`); replay returns `_meta.deduplicated: true` with `0` extra LLM calls (`green`). |
+| 3.3 | **`POST /test/message` dry-run & full dispatch** | Run **Test Message Dry Run** and **Test Message Full Pipeline** using `chatOutage` / `groupNoise` / `eventAlert` presets. | Dry run sends `0` pushes (`red`); full pipeline dispatches formatted chat/event alert (`green`). |
+| 3.4 | **Multi-hoster storage & DO `alarm()` burst coalescing** | Run `createNodeSqliteStore` / `docker compose up`, Vercel + Upstash Redis, Deno Deploy, and `wrangler.do.jsonc` (`CONVERSATION_BUFFER_DO`). Send 2 chat messages within `debounceMs` and restart/trigger `alarm()`. | State, dedupe TTLs, and cursors survive restarts; DO `alarm()` coalesces burst into `1` triage call while KV-only `wrangler.jsonc` stays unaffected (`green`). |
+
+**Stage 3 sign-off:** Probes `3.1–3.4` pass `green`/`red` on target runtime(s) with lossless UI round-trip and restart persistence verified.
 
 ### Stage 4 — Phase 7: Direct Email & Chat Connectors (Telegram MTProto First)
-*First real-account end-to-end milestone.*
+*Status: **Implemented (Phase 7)** — runnable via `outlook-email-pushover/connectors` and Node/Docker.*
 
-- **Real-world gaps to prove:**
-  - **Telegram Personal Account (MTProto):** Real `api_id`/`api_hash` + phone/2FA login; encrypted session persists in `SecretVault` across restart with zero re-login; **read-only guarantee** (no outgoing messages or unintended read receipts); live DM, `@mention`, reply-to-me, unmentioned group chatter (dropped before LLM), muted chat, burst coalescing, and FloodWait/reconnect recovery.
-  - **Direct email connectors:** OAuth consent + silent token refresh after expiry; MS Graph subscription renewal + `/delta` cursor catch-up; Gmail Testing-mode (`<=100` users) `history.list` / Pub/Sub sync; JMAP push; IMAP IDLE reconnect after timeout.
-  - **Follow-on chat/event connectors:** Slack Events signing-secret rejection (`401` `red`); Discord Bot Gateway reconnect + `MessageContent` intent; Matrix bridge (`mautrix-whatsapp`) → `POST /inbound/message`; ops webhook immediate bypass.
-  - **Secret boundary probe:** `GET /settings` and `GET /settings/export` omit MTProto sessions, OAuth refresh tokens, and `SecretVault` entries (`red` if any leak).
-- **Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 4.1 | **Telegram Personal Account (MTProto)** | Authorize via `authorizeTelegramSession()` with `api_id`/`api_hash` into `createEncryptedSecretVault()`, start `createTelegramMtprotoConnector()` with `ConversationBuffer` / `createWebhookRelay()`, restart, and send DM, `@mention`, reply, unmentioned group chatter, and muted chat message. | Reconnects without re-login; write/read-receipt methods throw `read-only` (`red`); unmentioned/muted chatter drops pre-LLM (`red`); DM/mention/reply trigger alerts with `pts` cursor persisted and FloodWait backoff verified (`green`). |
+| 4.2 | **Direct email connectors** | Run `createMsGraphConnector`, `createGmailConnector`, `createJmapConnector`, and `createImapConnector` (+ `createNodeImapTransport`) with `createOAuthTokenManager` and expired access token. | OAuth refreshes silently into `SecretVault`; MS Graph `validationToken` / `clientState`, Gmail Pub/Sub push, JMAP `StateChange`, and IMAP `EXAMINE` / `UID` cursors resume across restarts (`green`). |
+| 4.3 | **Follow-on chat & event connectors** | Send invalid and valid webhooks to `slack`, `whatsapp_cloud`, `telegram_bot`, `teams`, `matrix` appservice, plus unsigned `ops_webhook` behind `INGEST_TOKEN`, and Discord Bot Gateway `HELLO`/`IDENTIFY`/`MESSAGE_CREATE`. | Invalid or missing HMAC/secret/token returns `401` (`red`, unless `allowUnsigned: true`); valid events normalize cleanly and ops events set `batchMode: "immediate"` (`green`). |
+| 4.4 | **Secret boundary probe** | Inspect `GET /settings` (JSON) and `GET /settings/export` after seeding vault entries or forbidden keys (`mtprotoSession`, `secretVault`). | `sanitizeSettingsForExport()` omits all vault/session keys (`red` if any leak). |
+
+**Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
 
 ### Stage 5 — Phase 8: Local Decision Cascade, Mobile SDK Bridge & Multi-Tenant Readiness
+*Status: **Implemented (Phase 8)** — runnable via `outlook-email-pushover/core`, `/providers`, `/notifiers`, and `/connectors`.*
 
-- **Real-world gaps to prove:**
-  - Two-stage cascade resolves clear-cut noise locally (`0` cloud LLM tokens, `green`) and escalates ambiguous `[lowThreshold, highThreshold]` items accurately (`green`).
-  - Separate mobile repo device tests cover physical iOS (`UNUserNotificationCenter`, APNs wakeup, Keychain persistence) and Android (`NotificationListenerService` for Discord/WhatsApp/SMS under screen-off / Doze), plus `groupKey` collapsing/updates.
-  - Multi-tenant isolation (`orgA/user1` vs `orgB/user2`) prevents cross-tenant leakage across settings, dedupe, cursors, and secrets (`red`); `orgLockedPolicies` cannot be weakened by `userOverrides` (`red`); `AuthProvider` rejects unauthenticated or wrong-role access (`red`).
-- **Stage 5 sign-off:** Local cascade telemetry verifies cost savings + escalation accuracy, physical mobile background delivery holds under Doze, and every cross-tenant negative probe stays `red`.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 5.1 | **Two-stage local decision cascade** | Enable `cascade: { enabled: true, lowThreshold: 0.3, highThreshold: 0.75 }` (or pass `decisionInvoker` / `createModelCascade`) and run clear newsletter noise, clear outage, and ambiguous email. | Clear noise/urgent resolve locally (`_meta.source: "decision"`, `escalated: false`, `0` LLM calls, `green`); ambiguous or errored Stage 1 items escalate to LLM (`_meta.cascade.escalated: true`, `green`). |
+| 5.2 | **Mobile channels & Android bridge** | Run `normalizeAndroidNotification()` with Discord, WhatsApp `MessagingStyle`, SMS, and ongoing notifications; dispatch `local-mobile`, `apns`, `fcm`, `ntfy`, `bark`, and `telegram` (`replaceMessageId`) with `groupKey`. | Ongoing alerts return `null` (`red`); mobile/push payloads emit `groupKey`/`thread-id`/`apns-collapse-id`/`collapse_key`/`X-Sequence-ID` and `editMessageText` (`green`). |
+| 5.3 | **Multi-tenant policy locking & RBAC `AuthProvider`** | Attach `createRbacAuthProvider()`, save `orgLockedPolicies` for `orgA`, and probe `/settings`, `/settings/rotate-token`, and `POST /inbound/message` as unauthenticated, `member-a`, `admin-a`, and `member-b` (attempting `tenant: orgA` spoof). | Unauthenticated returns `401` (`red`); non-admin `/settings/rotate-token` returns `403` (`red`); `orgLockedPolicies` cannot be weakened by user overrides (`red`); `orgB` spoof stays scoped to `orgB` (`red`). |
+
+**Stage 5 sign-off:** Local cascade telemetry verifies LLM cost reduction + escalation accuracy, physical mobile background delivery holds per [`docs/MOBILE_BRIDGE.md`](./MOBILE_BRIDGE.md), and every cross-tenant negative probe stays `red`.
 
 ---
 

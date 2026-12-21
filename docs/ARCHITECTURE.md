@@ -1,6 +1,6 @@
 # Technical Architecture
 
-Covers the **currently implemented v1 + Phase 5 codebase** verified against `src/`. For planned Phases 6–8 (runtime `ConversationBuffer` adapters, `POST /inbound/message`, Telegram MTProto/OAuth connectors, multi-hoster/mobile/SaaS ports), read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
+Covers the **currently implemented v1 + Phases 5–8 codebase** verified against `src/`. For product topologies and separate Mobile/SaaS repository boundaries, read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) and [`docs/MOBILE_BRIDGE.md`](./MOBILE_BRIDGE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
 
 `outlook-email-pushover` is an AI email triage service built around a **portable core** (`src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, `src/app.js`). It runs on **Cloudflare Workers** (`src/worker.js`) and standalone **Node.js** (`src/server.js`) with identical routing and triage behavior.
 
@@ -11,14 +11,14 @@ Covers the **currently implemented v1 + Phase 5 codebase** verified against `src
 ```mermaid
 flowchart TD
     E1["Cloudflare Email Routing<br/>worker.email()"] --> P["parseEmail()<br/>src/core/parse-email.js"]
-    E2["HTTP Webhook<br/>POST /inbound/email"] --> AUTH["verifyToken(INGEST_TOKEN)<br/>src/routes/auth.js"]
+    E2["HTTP Webhooks<br/>POST /inbound/email & POST /inbound/message"] --> AUTH["authorizeRequest() / AUTH_PROVIDER<br/>src/routes/auth.js"]
     AUTH --> P
-    P --> ENV["emailToEnvelope() / normalizeEnvelope()<br/>src/core/envelope.js"]
-    ENV --> OPT["Optional DedupeStore & ConversationBuffer<br/>sync-stores.js / conversation-buffer.js"]
+    P --> ENV["emailToEnvelope() / normalizeInboundMessagePayload()<br/>src/core/envelope.js / inbound-message.js"]
+    ENV --> OPT["DedupeStore & Buffer Adapters (Persistent / DO)<br/>sync-stores.js / stores/persistent-buffer.js / cloudflare-do-buffer.js"]
     OPT --> R["beforeRules + evaluatePreRules()<br/>src/core/rules.js"]
     R -->|Rule matched| Q["shouldSuppressForQuietHours() + Cooldown<br/>rules.js / triage.js"]
     R -->|No rule match| PR["PromptProfile composePrompt() or Legacy<br/>src/core/prompt-profile.js"]
-    PR --> AI["beforeModel + createModelInvoker() fallback<br/>src/providers/index.js"]
+    PR --> AI["beforeModel + runDecisionStage() + createModelInvoker()<br/>src/providers/index.js & decision.js"]
     AI --> V["Validate schema, account_type & category policy<br/>src/core/triage.js"]
     V --> Q
     Q -->|Urgent & not suppressed & not dryRun| D["beforeNotify + dispatchNotifications()<br/>Promise.allSettled -> src/notifiers/index.js"]
@@ -34,7 +34,7 @@ flowchart TD
 
 | Path | Responsibility |
 |------|----------------|
-| `src/index.js` | Package root export boundary re-exporting `core`, `providers`, `notifiers`, and `handleRequest` |
+| `src/index.js` | Package root export boundary re-exporting `core`, `providers`, `notifiers`, `connectors`, and `handleRequest` |
 | `src/worker.js` | Cloudflare Worker entry point (`fetch`, `email`) and legacy Pushover/helper exports |
 | `src/app.js` | Shared Web `Request` / `Response` router (`handleRequest`) used by Workers and Node.js |
 | `src/server.js` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore` with `delete`) |
@@ -42,7 +42,20 @@ flowchart TD
 | `src/core/config.js` | Token lifecycle (`getOrInitToken`, `rotateToken`), `DEFAULT_MODELS`, `VALID_ACCOUNT_TYPES`, `TRIAGE_SCHEMA`, `TRIAGE_SCHEMA_NO_SUMMARY`, `TRIAGE_SCHEMA_CATEGORIZED`, `TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY`, `getTriageSchema` |
 | `src/core/context.js` | `DEFAULT_TENANT_CONTEXT`, `resolveTenantContext`, `isDefaultTenant`, `tenantScopeKey`, `normalizeHooks`, `runLifecycleHook` |
 | `src/core/envelope.js` | Canonical `MessageEnvelope` / `EnvelopeBatch` (`VALID_SOURCE_KINDS`, `VALID_CONVERSATION_TYPES`, `parseSenderIdentity`, `formatEnvelopeSender`, `isEnvelopeBatch`, `isMessageEnvelope`, `normalizeEnvelope`, `emailToEnvelope`) |
-| `src/core/store.js` | Store abstraction (`createKvStore`, `createMemoryStore`, `resolveStore`) with optional `expirationTtl` and `delete(key)` |
+| `src/core/store.js` | Store abstraction (`createKvStore`, `createMemoryStore`, `createUpstashStore`, `createSqlStore`, `resolveStore`) with optional `expirationTtl` and `delete(key)` |
+| `src/core/secret-vault.js` | Encrypted Web Crypto AES-256-GCM `SecretVault` (`createMemorySecretVault`, `createEncryptedSecretVault`, `resolveSecretVault`, `sanitizeSettingsForExport`) |
+| `src/core/org-policy.js` | Multi-tenant policy inheritance (`resolveEffectiveSettings`, `getOrgPolicy`, `saveOrgPolicy`, `applyOrgPolicyIfPresent`) |
+| `src/core/auth-provider.js` | Pluggable `AuthProvider` hooks (`createCapabilityTokenAuthProvider`, `createRbacAuthProvider`) |
+| `src/core/stores/upstash.js` | Upstash Redis REST `StateStore` adapter (`createUpstashStore`) |
+| `src/core/stores/sql.js` | Portable SQL/D1/SQLite/Postgres `StateStore` adapter (`createSqlStore`) |
+| `src/core/stores/persistent-buffer.js` | `StateStore`-backed `ConversationBuffer` adapter (`createPersistentConversationBuffer`) |
+| `src/core/inbound-message.js` | Multi-source webhook normalizer (`normalizeInboundMessagePayload`) for `POST /inbound/message` and `POST /test/message` |
+| `src/connectors/` | `CONNECTOR_CATALOG`, `base.js` (`createConnectorRunner`, `createWebhookRelay`, `createConnectorHealth`), `oauth.js`, `crypto-utils.js`, email (`ms-graph`, `gmail`, `jmap`, `imap`), chat (`telegram-mtproto`, `slack`, `discord`, `whatsapp`, `teams`, `telegram-bot`, `matrix`), and events (`ops-webhook`, `android-notification`) |
+| `src/runtimes/node-imap-transport.js` | Node `node:net`/`node:tls` socket transport for IMAP/IDLE (`createNodeImapTransport`) |
+| `src/runtimes/sqlite-store.js` | Node `node:sqlite` wrapper (`createNodeSqliteStore`) |
+| `src/runtimes/cloudflare-do-buffer.js` | Optional Cloudflare Durable Object buffer (`ConversationBufferDO`, `createDurableObjectBufferClass`, `createDurableObjectBufferClient`) |
+| `src/runtimes/vercel.js` | Vercel Web handler adapter (`createVercelHandler`, `handleVercelRequest`) |
+| `src/runtimes/deno.js` | Deno Deploy & Deno KV adapter (`createDenoKvStore`, `createDenoHandler`, `startDenoServer`) |
 | `src/core/sync-stores.js` | `DedupeStore` & `SyncCursorStore` (`buildDedupeKey`, `buildCursorKey`, `createMemoryDedupeStore`, `createStoreBackedDedupeStore`, `createMemorySyncCursorStore`, `createStoreBackedSyncCursorStore`) |
 | `src/core/conversation-buffer.js` | Optional `ConversationBuffer` (`DEFAULT_BUFFER_CONFIG`, `resolveBatchMode`, `evaluateStructuralFilter`, `createConversationBuffer`) for chat burst coalescing, sliding context, noise filtering, and alert cooldown/escalation |
 | `src/core/prompt-profile.js` | `DEFAULT_PROMPT_PROFILE`, `normalizePromptProfile`, `projectProfileForDecisionModel`, `renderLegacyPrompt`, `composePrompt` |
@@ -51,13 +64,13 @@ flowchart TD
 | `src/core/rules.js` | Deterministic pre-rules (`evaluatePreRules` for legacy emails, `MessageEnvelope`, and `EnvelopeBatch`), typed sender/conversation matchers (`matchesSenderPattern`, `matchesConversationPattern`), keyword/regex matching, quiet hours (`shouldSuppressForQuietHours` with `quietHoursOverride`) |
 | `src/core/triage.js` | `triageEnvelope()` & `runTriage()` orchestration, dedupe, lifecycle hooks, `PromptProfile`/legacy prompt selection, category policy enforcement, schema validation, cooldown tracking, payload formatting |
 | `src/core/notification-format.js` | Channel-agnostic title, `From:`/`To:` metadata, UTF-8/character truncation, markup escaping (`escapeMarkupBounded`) |
-| `src/providers/` | `PROVIDER_CATALOG` (`index.js`), `cloudflare.js`, `openai.js`, `anthropic.js`, `gemini.js`, JSON/Clef helpers (`utils.js`) |
-| `src/notifiers/` | `NOTIFIER_REGISTRY` (`index.js`) and 9 channel adapters (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`) |
-| `src/routes/` | Auth helpers (`auth.js`), settings routes (`settings.js`), diagnostics (`diagnostics.js`), webhook ingest & `notifyFailure` (`inbound.js`) |
-| `src/ui/` | Minimal **single-page harness** (`settingsHtml.js`, `styles.js`, `targetScript.js`, `clientScript.js`) |
+| `src/providers/` | `PROVIDER_CATALOG` (`index.js` with `kind: "llm" | "decision"`), `cloudflare.js`, `openai.js`, `anthropic.js`, `gemini.js`, `decision.js` (`createLocalDecisionProvider`, `normalizeDecisionOutput`, `createModelCascade`), JSON/Clef helpers (`utils.js`) |
+| `src/notifiers/` | `NOTIFIER_REGISTRY` (`index.js`) and 12 channel adapters (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`, `local-mobile`, `apns`, `fcm`) with thread grouping/collapse support |
+| `src/routes/` | Auth helpers (`auth.js` incl. `authorizeRequest`), settings routes (`settings.js` with `sanitizeSettingsForExport`), diagnostics (`diagnostics.js` incl. `POST /test/message`), webhook ingest & `notifyFailure` (`inbound.js` incl. `POST /inbound/message` and `resolveDedupeStore`) |
+| `src/ui/` | Minimal **single-page harness** (`settingsHtml.js`, `styles.js`, `targetScript.js`, `profileScript.js`, `clientScript.js`) |
 | `src/*.d.ts`, `src/**/*.d.ts` | TypeScript declarations checked via `tsc --noEmit` (`checkJs: true`) |
 | `scripts/deploy-cloudflare.js` | Zero-GitHub Cloudflare deploy CLI (Wrangler OAuth, deploy, `stdin` secret setup) |
-| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `triage-pipeline`, `envelope`, `conversation-buffer`, `prompt-profile`, `sync-stores`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
+| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `triage-pipeline`, `envelope`, `conversation-buffer`, `prompt-profile`, `sync-stores`, `stores`, `inbound-message`, `runtimes`, `secret-vault`, `telegram-mtproto`, `email-connectors`, `chat-event-connectors`, `decision-cascade`, `mobile-notifiers`, `multi-tenant`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
 
 ---
 
@@ -65,7 +78,7 @@ flowchart TD
 
 - **Cloudflare Workers (`src/worker.js`):** `fetch(request, env, _ctx)` delegates to `handleRequest(request, env)`. `email(message, env, _ctx)` reads `message.raw`, loads settings via `getSettings(env)`, parses via `parseEmail()`, and calls `runTriage()` with `dispatchNotifications`; unhandled errors invoke `notifyFailure()` and rethrow. Configured in [`wrangler.jsonc`](../wrangler.jsonc) with `AI`, `SETTINGS_KV`, `AI_MODELS`, and `AI_GATEWAY_ID` (default `"email-triage"`).
 - **Node.js (`src/server.js`):** `createNodeHandler(env)` adapts Node HTTP messages into standard Web `Request` / `Response` objects for `handleRequest()`. `startNodeServer({ port, env, dataFile })` persists state via `createFileStore(dataFile)` or `createMemoryStore()`.
-- **Store resolution (`src/core/store.js`):** `resolveStore(env)` selects `env.SETTINGS_STORE` → `createKvStore(env.SETTINGS_KV)` → `null` (read-only defaults from `DEFAULT_SETTINGS` and `env`).
+- **Store resolution (`src/core/store.js`):** `resolveStore(env)` selects `env.SETTINGS_STORE` → `createKvStore(env.SETTINGS_KV)` → `createSqlStore(env.SETTINGS_DB)` → `createUpstashStore(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN)` → `null` (read-only defaults from `DEFAULT_SETTINGS` and `env`).
 
 ---
 
@@ -100,21 +113,22 @@ flowchart TD
   2. `getConfiguredModels(env, settings)` resolves model order from `settings.aiModels` → `env.AI_MODELS` → `DEFAULT_MODELS`.
   3. `triageEnvelope()` iterates models sequentially, validating `getTriageSchema(settings.summarize !== false, { categorized })` and `VALID_ACCOUNT_TYPES` (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), applying `PromptProfile` category policies (`notify: "always" | "never"`, `quietHoursOverride`, `targetFilter`), and throwing an aggregated error only if all models fail.
   4. When `settings.summarize === false` or a model (such as `@cf/cloudflare/clef`) returns an empty `summary`, `_meta.summarized` becomes `false` and `formatNotificationPayload()` passes the full bounded body (or chronological chat transcript).
-  5. `TriageResult` includes `priority`, `category_id`, and `confidence`, and `_meta` records `model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `suppressedByCooldown`, `deduplicated`, `quietHoursOverride`, `categoryId`, `priority`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, `tenant`, and `dispatch`.
-- **Package export boundaries (`package.json`):** Exposes `.` (`./src/index.js`), `./core`, `./providers`, `./notifiers`, `./app`, `./server`, and `./worker`.
+  5. `TriageResult` includes `priority`, `category_id`, and `confidence`, and `_meta` records `model`, `provider`, `source` (`"ai" | "decision" | "rule" | "hook" | "dedupe"`), `matchedRule`, `suppressedByQuietHours`, `suppressedByCooldown`, `deduplicated`, `quietHoursOverride`, `categoryId`, `priority`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, `tenant`, optional `cascade` (`{ stage, escalated, decisionScore, decisionLabel, escalationReason? }`), and `dispatch`.
+- **Package export boundaries (`package.json`):** Exposes `.` (`./src/index.js`), `./core`, `./providers`, `./notifiers`, `./connectors`, `./app`, `./server`, `./worker`, `./stores`, `./runtimes/vercel`, `./runtimes/deno`, and `./runtimes/cloudflare-do`.
 
 ---
 
 ## AI Providers (`src/providers/`)
 
-`PROVIDER_CATALOG` (`src/providers/index.js`) registers four adapters invoked via `createModelInvoker(settings, env)`:
+`PROVIDER_CATALOG` (`src/providers/index.js`) registers five adapters (`kind: "llm" | "decision"`), with LLM adapters invoked via `createModelInvoker(settings, env)`:
 
 | Provider ID | Adapter | Key Behavior & Gotchas |
 |-------------|---------|------------------------|
-| `cloudflare` | `cloudflare.js` | Calls `env.AI.run()` with optional AI Gateway (`AI_GATEWAY_ID`); normalizes `@cf/cloudflare/clef` via `normalizeClefOutput()`; uses `json_object` for `cloudflare/auto`, `json_schema` with `json_object` fallback on schema/JSON-mode errors for other models; reads `response` or `choices[0].message.content`. |
-| `openai` | `openai.js` | Posts to `{baseUrl}/chat/completions` (OpenAI, OpenRouter, Groq, Ollama); allows keyless requests when `baseUrl` includes `localhost`, `127.0.0.1`, or `ollama`; retries without `response_format` on HTTP 400 `response_format` errors. |
-| `anthropic` | `anthropic.js` | Posts to `{baseUrl}/messages` with `x-api-key` and `anthropic-version: 2023-06-01`, reading the first `text` block. |
-| `gemini` | `gemini.js` | Posts to `{baseUrl}/models/{model}:generateContent` with `responseMimeType: "application/json"`. |
+| `cloudflare` | `cloudflare.js` | `kind: "llm"`. Calls `env.AI.run()` with optional AI Gateway (`AI_GATEWAY_ID`); normalizes `@cf/cloudflare/clef` via `normalizeClefOutput()`; uses `json_object` for `cloudflare/auto`, `json_schema` with `json_object` fallback on schema/JSON-mode errors for other models; reads `response` or `choices[0].message.content`. |
+| `openai` | `openai.js` | `kind: "llm"`. Posts to `{baseUrl}/chat/completions` (OpenAI, OpenRouter, Groq, Ollama); allows keyless requests when `baseUrl` includes `localhost`, `127.0.0.1`, or `ollama`; retries without `response_format` on HTTP 400 `response_format` errors. |
+| `anthropic` | `anthropic.js` | `kind: "llm"`. Posts to `{baseUrl}/messages` with `x-api-key` and `anthropic-version: 2023-06-01`, reading the first `text` block. |
+| `gemini` | `gemini.js` | `kind: "llm"`. Posts to `{baseUrl}/models/{model}:generateContent` with `responseMimeType: "application/json"`. |
+| `local-decision` | `decision.js` | `kind: "decision"`. Stage 1 local classifier (`createLocalDecisionProvider`, `normalizeDecisionOutput`, `createModelCascade`) scoring extracted message text (never compiled LLM prompts). Rejected by `createModelInvoker()` and filtered out of `/settings` `#aiProvider`. |
 
 All text responses pass through `parseModelJson()` (`src/providers/utils.js`), stripping markdown code fences and extracting JSON objects from surrounding prose.
 
@@ -124,7 +138,7 @@ All text responses pass through `parseModelJson()` (`src/providers/utils.js`), s
 
 - **Target resolution:** `getNotificationTargets(env)` reads `settings.notificationTargets`, falling back to a legacy Pushover target from `env.PUSHOVER_APP_TOKEN` and `env.PUSHOVER_USER_KEY` when none are saved.
 - **Dispatch:** `dispatchNotifications(env, payload, options)` uses `options.targets` when provided or resolves targets via `getNotificationTargets(env, options.tenant)`, filters targets with `enabled !== false`, matching `accountTypes` (when non-empty), and matching `categories` (when non-empty and `payload.categoryId` is set), then runs all active targets concurrently via `Promise.allSettled()` so one failure stays isolated.
-- **Channels (`NOTIFIER_REGISTRY`):** `ntfy`, `pushover`, `telegram` (plus `fetchTelegramChats` for `getUpdates`), `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`.
+- **Channels (`NOTIFIER_REGISTRY`):** 12 adapters — `ntfy`, `pushover`, `telegram` (plus `fetchTelegramChats` for `getUpdates` and `replaceMessageId` `editMessageText`), `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`, `local-mobile`, `apns`, and `fcm`.
 - **Full-message channel formatting (`summarized === false`):** `src/core/notification-format.js` (`buildEmailTitle`, `buildMetadataLines`, `buildFooterLines`, `composeBoundedMessage`, `escapeMarkupBounded`) preserves headers/footers while bounding bodies to channel limits:
   - **Bark (`bark.js`):** Title `120` chars, `From: ... | To: ...` native `subtitle` (`180` chars, overflowing full metadata lines to body header if longer), `3500`-char body, switches to `application/x-www-form-urlencoded` POST body when query length exceeds `1000`.
   - **Discord (`discord.js`):** Embed `title` (`256`), `author` (`256`), inline `From`/`To` `fields` (`256`), `3800`-char `description`, category `footer`.
@@ -136,15 +150,15 @@ All text responses pass through `parseModelJson()` (`src/providers/utils.js`), s
 
 ## HTTP Routing, Auth & Single-Page Harness (`src/routes/`, `src/ui/`)
 
-- **Tokens (`src/routes/auth.js`, `src/core/config.js`):** `ADMIN_TOKEN` protects `/settings*` and `/test/*`; `INGEST_TOKEN` protects `POST /inbound/email`. `getOrInitToken(env, key)` returns `env[key]` first, otherwise reads or generates a UUID in the store. `extractRequestToken()` checks `?token=`, `Authorization: Bearer <token>`, then `X-Admin-Token` / `X-Ingest-Token`.
-- **Routes (`src/app.js`):** Delegated to `settings.js`, `diagnostics.js`, and `inbound.js`; public discovery endpoints are `GET /`, `GET /providers`, and `GET /notifiers`. See [`docs/API.md`](./API.md) for the full HTTP contract.
-- **Minimal single-page harness (`src/ui/`):** `GET /settings` (without `Accept: application/json`) serves `settingsHtml` composed from `styles.js`, `targetScript.js`, `clientScript.js`, and `settingsHtml.js` with zero build step and no top navigation bar, querying `/providers` and `/notifiers` dynamically.
+- **Auth & Tokens (`src/routes/auth.js`, `src/core/auth-provider.js`, `src/core/config.js`):** Every protected route calls `authorizeRequest()` — delegating to `env.AUTH_PROVIDER` (`createRbacAuthProvider()`, returning `401` or `403` when roles fail, restricting `/settings/rotate-token` to `org_admin`, omitting global `_meta.ingestToken` for non-admin principals, and pinning `auth.tenant` on `POST /inbound/message` against `payload.tenant` spoofing) or falling back to capability tokens (`verifyToken()` with `ADMIN_TOKEN` for `/settings*` and `/test/*`, `INGEST_TOKEN` for `POST /inbound/email` and `POST /inbound/message`). `getOrInitToken(env, key)` returns `env[key]` first, otherwise reads or generates a UUID in the store. `extractRequestToken()` checks `?token=`, `Authorization: Bearer <token>`, then `X-Admin-Token` / `X-Ingest-Token`.
+- **Routes (`src/app.js`):** Delegated to `settings.js`, `diagnostics.js` (incl. `POST /test/message`), and `inbound.js` (`POST /inbound/email`, `POST /inbound/message`); public discovery endpoints are `GET /`, `GET /providers`, and `GET /notifiers`. See [`docs/API.md`](./API.md) for the full HTTP contract.
+- **Minimal single-page harness (`src/ui/`):** `GET /settings` (without `Accept: application/json`) serves `settingsHtml` composed from `styles.js`, `targetScript.js`, `profileScript.js`, `clientScript.js`, and `settingsHtml.js` with zero build step and no top navigation bar, querying `/providers` and `/notifiers` dynamically.
 
 ---
 
 ## Trust Boundaries & Failure Modes
 
-- **Capability token & secret boundaries:** `ADMIN_TOKEN` and `INGEST_TOKEN` gate all state mutations, diagnostics, and webhook ingest; `env[key]` overrides KV/file tokens, so `/settings/rotate-token` does not replace env-pinned secrets.
-- **Untrusted inbound surface:** Raw MIME, HTML, and webhook JSON from external senders are normalized by `parseEmail()` before prompt interpolation, and deterministic `neverUrgentSenders` / `ignoreKeywords` rules filter mail prior to AI invocation.
+- **Capability token, `AUTH_PROVIDER` & secret boundaries:** `authorizeRequest()` gates all state mutations, diagnostics, and webhook ingest; `env[key]` overrides KV/file tokens, so `/settings/rotate-token` does not replace env-pinned secrets. Under `AUTH_PROVIDER`, `POST /inbound/message` enforces `auth.tenant` and ignores untrusted `payload.tenant` hints, and `orgLockedPolicies` (`src/core/org-policy.js`) cannot be weakened by `userOverrides` (and are never baked into raw user settings on save/reset). `SecretVault` entries are AES-256-GCM encrypted at rest and recursively stripped by `sanitizeSettingsForExport()`.
+- **Untrusted inbound surface:** Raw MIME, HTML, and webhook JSON from external senders are normalized by `parseEmail()` or `normalizeInboundMessagePayload()` (bounded by `MAX_INBOUND_BYTES`) before prompt interpolation, and deterministic `neverUrgentSenders` / `ignoreConversations` / `ignoreKeywords` rules filter traffic prior to AI invocation.
 - **Portable core boundary:** `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` use standard Web/JS APIs only so `src/server.js` stays behaviorally identical to `src/worker.js`.
-- **Error isolation:** `dispatchNotifications()` uses `Promise.allSettled()`; unhandled failures in `worker.email()` and `POST /inbound/email` call `notifyFailure()` inside a secondary `try/catch` so alert errors never hide the root error.
+- **Error isolation:** `dispatchNotifications()` uses `Promise.allSettled()`; unhandled failures in `worker.email()`, `POST /inbound/email`, `POST /inbound/message` (skipped when `ConversationBufferDO` already sets `alerted: true`), and `ConversationBufferDO.flushPending()` (`reportDoFailure`) run alerting inside a secondary `try/catch` so alert errors never hide the root error.

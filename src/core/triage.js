@@ -5,6 +5,7 @@ import { emailToEnvelope, formatEnvelopeSender, isEnvelopeBatch, normalizeEnvelo
 import { composePrompt, normalizePromptProfile, renderLegacyPrompt } from "./prompt-profile.js";
 import { normalizeHooks, resolveTenantContext, runLifecycleHook, tenantScopeKey } from "./context.js";
 import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage, truncateText } from "./notification-format.js";
+import { normalizeDecisionOutput } from "../providers/decision.js";
 
 const isValidTriage = (obj, requireSummary = true) => (
   obj !== null && obj !== undefined && typeof obj.is_urgent === "boolean" && typeof obj.account_type === "string"
@@ -112,18 +113,75 @@ async function applyDedupe(input, tenant, dedupeStore, dryRun) {
 }
 
 function buildResult(fields) {
-  const { triage, usedModel, provider, source, matchedRule, matchedCategory, suppressed, suppressedByCooldown, deduplicated, shouldSummarize, errors, startedAt, tenant } = fields;
-  return {
-    ...triage,
-    _meta: {
-      model: usedModel, provider, source, matchedRule,
-      suppressedByQuietHours: suppressed, suppressedByCooldown, deduplicated,
-      quietHoursOverride: Boolean(matchedCategory?.quietHoursOverride),
-      categoryId: triage.category_id, priority: triage.priority,
-      dispatched: false, summarized: shouldSummarize,
-      fallbackAttempts: errors.length, durationMs: Date.now() - startedAt, tenant
-    }
+  const { triage, usedModel, provider, source, matchedRule, matchedCategory, suppressed, suppressedByCooldown, deduplicated, shouldSummarize, errors, startedAt, tenant, cascade } = fields;
+  const meta = {
+    model: usedModel, provider, source, matchedRule,
+    suppressedByQuietHours: suppressed, suppressedByCooldown, deduplicated,
+    quietHoursOverride: Boolean(matchedCategory?.quietHoursOverride),
+    categoryId: triage.category_id, priority: triage.priority,
+    dispatched: false, summarized: shouldSummarize,
+    fallbackAttempts: errors.length, durationMs: Date.now() - startedAt, tenant
   };
+  if (cascade) meta.cascade = cascade;
+  return { ...triage, _meta: meta };
+}
+
+function extractDecisionText(input) {
+  if (isEnvelopeBatch(input)) {
+    const msgs = (input.messages || []).map((m) => `${m.subject || ""} ${m.bodyText || ""}`.trim()).filter(Boolean).join("\n");
+    const sigs = (input.messages || []).flatMap((m) => [m.signals?.mentionsMe ? "mentions_me" : "", m.signals?.isReplyToMe ? "reply_to_me" : ""]).filter(Boolean).join(" ");
+    return `${input.conversation?.name || ""}\n${msgs}\n${sigs}`.trim();
+  }
+  const sigs = [input?.signals?.mentionsMe ? "mentions_me" : "", input?.signals?.isReplyToMe ? "reply_to_me" : ""].filter(Boolean).join(" ");
+  return `${input?.subject || ""}\n${input?.bodyText || ""}\n${sigs}`.trim();
+}
+
+async function runDecisionStage(env, settings, decisionText, activeProfile, options) {
+  const cascadeCfg = settings?.cascade || {};
+  const enabled = Boolean(options.decisionInvoker || cascadeCfg.enabled);
+  if (!enabled) return { resolved: null, cascadeMeta: null };
+  const decisionProvider = cascadeCfg.decisionProvider || "local-decision";
+  const decisionModel = cascadeCfg.decisionModel || "heuristic-v1";
+  const lowThreshold = Number.isFinite(Number(cascadeCfg.lowThreshold)) ? Number(cascadeCfg.lowThreshold) : 0.3;
+  const highThreshold = Number.isFinite(Number(cascadeCfg.highThreshold)) ? Number(cascadeCfg.highThreshold) : 0.75;
+  const escalatedSet = new Set(Array.isArray(cascadeCfg.escalateCategories) ? cascadeCfg.escalateCategories : []);
+  let decisionInvoker = options.decisionInvoker;
+  if (!decisionInvoker) {
+    const { getProvider } = await import("../providers/index.js");
+    const prov = getProvider(decisionProvider);
+    decisionInvoker = (runtimeEnv, model, text, opts) => prov.invoke(runtimeEnv, model, text, opts);
+  }
+  try {
+    const raw = await decisionInvoker(env, decisionModel, decisionText, { profile: activeProfile, threshold: highThreshold });
+    const normalized = normalizeDecisionOutput(raw, activeProfile, { threshold: highThreshold });
+    const score = parseFiniteNumber(normalized?.score ?? normalized?.confidence);
+    const label = normalized?.label ?? normalized?.category_id ?? null;
+    const catId = typeof normalized?.category_id === "string" ? normalized.category_id : null;
+    if (!normalized || score === null) {
+      return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: null, decisionLabel: label, escalationReason: "invalid_decision_output" } };
+    }
+    if (catId && escalatedSet.has(catId)) {
+      return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: score, decisionLabel: label, escalationReason: `escalated_category:${catId}` } };
+    }
+    if (score <= lowThreshold || score >= highThreshold) {
+      const candidate = {
+        is_urgent: score <= lowThreshold ? false : Boolean(normalized.is_urgent),
+        account_type: VALID_ACCOUNT_TYPES.has(normalized.account_type) ? normalized.account_type : "OTHER",
+        reason: typeof normalized.reason === "string" ? normalized.reason : `Decision model (${label || "unknown"}, score: ${score.toFixed(2)})`,
+        summary: typeof normalized.summary === "string" ? normalized.summary : "",
+        priority: score <= lowThreshold ? 0 : (parseFiniteNumber(normalized.priority) ?? undefined),
+        category_id: catId,
+        confidence: score
+      };
+      return {
+        resolved: { ...applyCategoryPolicy(candidate, activeProfile, settings), usedModel: decisionModel, provider: decisionProvider },
+        cascadeMeta: { stage: "decision", escalated: false, decisionScore: score, decisionLabel: label }
+      };
+    }
+    return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: score, decisionLabel: label, escalationReason: "uncertain_confidence" } };
+  } catch (err) {
+    return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: null, decisionLabel: null, escalationReason: `decision_error:${err?.message || err}` } };
+  }
 }
 
 async function runModelFallback(env, settings, prompt, useProfile, summarizeEnabled, activeProfile, customInvoker, errors) {
@@ -205,6 +263,8 @@ export async function triageEnvelope(envelopeOrBatch, env, options = {}) {
 
     let triage = null;
     let usedModel = null;
+    let providerOverride = null;
+    let cascadeMeta = null;
     let source = "ai";
     let matchedRule = null;
     let matchedCategory = null;
@@ -226,15 +286,23 @@ export async function triageEnvelope(envelopeOrBatch, env, options = {}) {
         source = "hook";
         usedModel = hookModel.model || "hook:beforeModel";
       } else {
-        ({ triage, matchedCategory, usedModel } = await runModelFallback(env, settings, prompt, useProfile, summarizeEnabled, activeProfile, options.invokeModel, errors));
+        const decisionStage = await runDecisionStage(env, settings, extractDecisionText(input), activeProfile, options);
+        cascadeMeta = decisionStage.cascadeMeta;
+        if (decisionStage.resolved) {
+          ({ triage, matchedCategory, usedModel } = decisionStage.resolved);
+          providerOverride = decisionStage.resolved.provider;
+          source = "decision";
+        } else {
+          ({ triage, matchedCategory, usedModel } = await runModelFallback(env, settings, prompt, useProfile, summarizeEnabled, activeProfile, options.invokeModel, errors));
+        }
       }
     }
 
     const shouldSummarize = summarizeEnabled && Boolean(triage.summary && triage.summary.trim());
     const result = buildResult({
-      triage, usedModel, provider: source === "ai" ? (settings.aiProvider || "cloudflare") : source,
+      triage, usedModel, provider: providerOverride || (source === "ai" ? (settings.aiProvider || "cloudflare") : source),
       source, matchedRule, matchedCategory, suppressed: false, suppressedByCooldown: false,
-      deduplicated: false, shouldSummarize, errors, startedAt, tenant
+      deduplicated: false, shouldSummarize, errors, startedAt, tenant, cascade: cascadeMeta
     });
     result._meta.suppressedByQuietHours = shouldSuppressForQuietHours(result, settings, nowDate);
     const tracker = options.cooldownTracker || options.conversationBuffer;

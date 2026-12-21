@@ -1,4 +1,5 @@
 import type { Env } from "./worker";
+export type { Env };
 
 export interface TenantContext {
   orgId: string;
@@ -138,6 +139,7 @@ export interface RunTriageOptions {
   dedupeStore?: DedupeStore;
   conversationBuffer?: ConversationBuffer;
   cooldownTracker?: Pick<ConversationBuffer, "shouldSuppressAlert" | "recordAlert">;
+  decisionInvoker?: (env: Env | Record<string, any>, model: string, prompt: string, options?: Record<string, any>) => Promise<any>;
   invokeModel?: (env: Env, model: string, prompt: string) => Promise<any>;
   dispatchNotifications?: (env: Env, payload: {
     title: string;
@@ -174,7 +176,7 @@ export interface TriageResult {
   _meta: {
     model: string;
     provider: string;
-    source: "ai" | "rule" | "hook" | "dedupe";
+    source: "ai" | "rule" | "hook" | "dedupe" | "decision";
     matchedRule: { rule: string; pattern: string } | null;
     suppressedByQuietHours: boolean;
     suppressedByCooldown: boolean;
@@ -187,8 +189,55 @@ export interface TriageResult {
     fallbackAttempts: number;
     durationMs: number;
     tenant: TenantContext;
+    cascade?: {
+      stage: "decision" | "llm";
+      escalated: boolean;
+      decisionScore: number | null;
+      decisionLabel: string | null;
+      escalationReason?: string | null;
+    };
     dispatch?: any;
   };
+}
+
+export interface SecretVault {
+  setSecret: (scope: any, value: any) => Promise<void>;
+  getSecret: (scope: any) => Promise<any>;
+  deleteSecret: (scope: any) => Promise<void>;
+  hasSecret: (scope: any) => Promise<boolean>;
+  rotateMasterKey?: (scopes: any, newMasterKey: string) => Promise<boolean>;
+}
+
+export interface MessageSource {
+  id: string;
+  kind: "email" | "chat" | "event" | "notification";
+  readOnly?: boolean;
+  start?: (handler: (envelope: MessageEnvelope, meta?: Record<string, any>) => any) => Promise<any>;
+  stop?: () => Promise<void>;
+}
+
+export interface DecisionModelOutput {
+  label: string;
+  score: number;
+  scoresByCategory?: Record<string, number>;
+}
+
+export interface OrgPolicy {
+  orgDefaults?: Record<string, any>;
+  orgLockedPolicies?: Record<string, any>;
+}
+
+export interface AuthProvider {
+  id: string;
+  authenticate: (request: Request, env: Env | Record<string, any>, options?: Record<string, any>) => Promise<{
+    authenticated: boolean;
+    status: number;
+    error?: string;
+    tenant?: Partial<TenantContext> | string;
+    principal?: { id: string; roles: string[] };
+    token?: string;
+    isCapabilityToken?: boolean;
+  }>;
 }
 
 export interface ConfigModule {

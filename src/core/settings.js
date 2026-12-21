@@ -1,6 +1,7 @@
 import { resolveStore } from "./store.js";
 import { normalizeRuleList } from "./rules.js";
 import { isDefaultTenant, tenantScopeKey } from "./context.js";
+import { applyOrgPolicyIfPresent } from "./org-policy.js";
 
 export const DEFAULT_RULES = {
   alwaysUrgentSenders: [],
@@ -61,6 +62,14 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
   defaultPriority: 1,
   defaultSound: "siren",
   promptProfile: null,
+  cascade: {
+    enabled: false,
+    lowThreshold: 0.3,
+    highThreshold: 0.75,
+    escalateCategories: [],
+    decisionProvider: "local-decision",
+    decisionModel: "heuristic-v1"
+  },
   rules: DEFAULT_RULES,
   notificationTargets: []
 };
@@ -88,30 +97,37 @@ function mergeRules(storedRules = {}) {
   };
 }
 
-export async function getSettings(env, tenant) {
-  const store = resolveStore(env);
+function normalizeCascade(raw) {
+  const def = DEFAULT_SETTINGS.cascade;
+  if (!raw || typeof raw !== "object") return { ...def, escalateCategories: [] };
+  const low = Number(raw.lowThreshold);
+  const high = Number(raw.highThreshold);
+  return {
+    enabled: Boolean(raw.enabled),
+    lowThreshold: Number.isFinite(low) ? Math.max(0, Math.min(1, low)) : def.lowThreshold,
+    highThreshold: Number.isFinite(high) ? Math.max(0, Math.min(1, high)) : def.highThreshold,
+    escalateCategories: normalizeRuleList(raw.escalateCategories),
+    decisionProvider: String(raw.decisionProvider || def.decisionProvider).trim() || def.decisionProvider,
+    decisionModel: String(raw.decisionModel || def.decisionModel).trim() || def.decisionModel
+  };
+}
+
+function buildBaseDefaults(env) {
   const envModels = typeof env?.AI_MODELS === "string" && env.AI_MODELS.trim() ? env.AI_MODELS.trim() : null;
   const envGateway = typeof env?.AI_GATEWAY_ID === "string" && env.AI_GATEWAY_ID.trim() ? env.AI_GATEWAY_ID.trim() : null;
+  return {
+    ...DEFAULT_SETTINGS,
+    aiModels: envModels || DEFAULT_SETTINGS.aiModels,
+    aiGatewayId: envGateway || DEFAULT_SETTINGS.aiGatewayId,
+    cascade: normalizeCascade(),
+    rules: mergeRules()
+  };
+}
 
-  if (!store) {
-    return {
-      ...DEFAULT_SETTINGS,
-      aiModels: envModels || DEFAULT_SETTINGS.aiModels,
-      aiGatewayId: envGateway || DEFAULT_SETTINGS.aiGatewayId,
-      rules: mergeRules()
-    };
-  }
-
-  const stored = await store.getJson(settingsStorageKey(tenant));
-  if (!stored) {
-    return {
-      ...DEFAULT_SETTINGS,
-      aiModels: envModels || DEFAULT_SETTINGS.aiModels,
-      aiGatewayId: envGateway || DEFAULT_SETTINGS.aiGatewayId,
-      rules: mergeRules()
-    };
-  }
-
+function normalizeStoredSettings(env, stored, baseDefaults) {
+  const envModels = typeof env?.AI_MODELS === "string" && env.AI_MODELS.trim() ? env.AI_MODELS.trim() : null;
+  const envGateway = typeof env?.AI_GATEWAY_ID === "string" && env.AI_GATEWAY_ID.trim() ? env.AI_GATEWAY_ID.trim() : null;
+  if (!stored) return baseDefaults;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -126,19 +142,32 @@ export async function getSettings(env, tenant) {
     includeReason: stored.includeReason !== false,
     includeAccountType: stored.includeAccountType !== false,
     promptProfile: stored.promptProfile && typeof stored.promptProfile === "object" ? stored.promptProfile : null,
+    cascade: normalizeCascade(stored.cascade),
     rules: mergeRules(stored.rules),
     notificationTargets: Array.isArray(stored.notificationTargets) ? stored.notificationTargets : []
   };
+}
+
+export async function getSettings(env, tenant) {
+  const store = resolveStore(env);
+  const baseDefaults = buildBaseDefaults(env);
+  if (!store) return baseDefaults;
+  const stored = await store.getJson(settingsStorageKey(tenant));
+  const normalized = normalizeStoredSettings(env, stored, baseDefaults);
+  return applyOrgPolicyIfPresent(env, tenant, baseDefaults, normalized);
 }
 
 export async function saveSettings(env, incoming, tenant) {
   const store = resolveStore(env);
   if (!store) throw new Error("SETTINGS_KV binding not configured");
 
-  const existing = await getSettings(env, tenant);
+  const baseDefaults = buildBaseDefaults(env);
+  const rawExisting = await store.getJson(settingsStorageKey(tenant));
+  const existing = normalizeStoredSettings(env, rawExisting, baseDefaults);
   const merged = {
     ...existing,
     ...incoming,
+    cascade: incoming.cascade !== undefined ? normalizeCascade({ ...existing.cascade, ...incoming.cascade }) : existing.cascade,
     rules: incoming.rules !== undefined ? mergeRules({ ...existing.rules, ...incoming.rules }) : existing.rules,
     notificationTargets: incoming.notificationTargets !== undefined
       ? (Array.isArray(incoming.notificationTargets) ? incoming.notificationTargets : existing.notificationTargets)
@@ -146,22 +175,25 @@ export async function saveSettings(env, incoming, tenant) {
   };
 
   await store.putJson(settingsStorageKey(tenant), merged);
-  return merged;
+  return applyOrgPolicyIfPresent(env, tenant, baseDefaults, merged);
 }
 
 export async function resetSettings(env, options = {}) {
   const { keepTargets = false, tenant } = options;
   const store = resolveStore(env);
   if (!store) throw new Error("SETTINGS_KV binding not configured");
-  const existing = await getSettings(env, tenant);
+  const baseDefaults = buildBaseDefaults(env);
+  const rawExisting = await store.getJson(settingsStorageKey(tenant));
+  const existing = normalizeStoredSettings(env, rawExisting, baseDefaults);
   const next = {
     ...DEFAULT_SETTINGS,
     promptProfile: null,
+    cascade: normalizeCascade(),
     rules: mergeRules(),
     notificationTargets: keepTargets ? existing.notificationTargets : []
   };
   await store.putJson(settingsStorageKey(tenant), next);
-  return next;
+  return applyOrgPolicyIfPresent(env, tenant, baseDefaults, next);
 }
 
 export async function getNotificationTargets(env, tenant) {

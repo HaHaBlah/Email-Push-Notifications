@@ -41,7 +41,7 @@ export const settingsClientScript = `
   const renderProviderOptions = (current) => {
     const select = el('aiProvider');
     select.innerHTML = '';
-    providerCatalog.forEach((p) => {
+    providerCatalog.filter((p) => p.kind !== 'decision').forEach((p) => {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.label;
@@ -57,6 +57,7 @@ export const settingsClientScript = `
     el('adminUrl').textContent = window.location.origin + '/settings?token=' + token;
     const ingestToken = s._meta?.ingestToken || '';
     el('ingestUrl').textContent = ingestToken ? (window.location.origin + '/inbound/email?token=' + ingestToken) : '(KV not configured)';
+    el('ingestMessageUrl').textContent = ingestToken ? (window.location.origin + '/inbound/message?token=' + ingestToken) : '(KV not configured)';
 
     renderProviderOptions(s.aiProvider || 'cloudflare');
     el('aiModels').value = s.aiModels || '';
@@ -68,6 +69,7 @@ export const settingsClientScript = `
     el('maxBodyLength').value = s.maxBodyLength || 2000;
 
     el('urgencyPrompt').value = s.urgencyPrompt || '';
+    renderPromptProfile(s.promptProfile, s.preferPromptProfile);
     el('summarize').checked = s.summarize !== false;
     el('includeReason').checked = s.includeReason !== false;
     el('includeAccountType').checked = s.includeAccountType !== false;
@@ -78,6 +80,8 @@ export const settingsClientScript = `
     const rules = s.rules || {};
     el('alwaysUrgentSenders').value = (rules.alwaysUrgentSenders || []).join(', ');
     el('neverUrgentSenders').value = (rules.neverUrgentSenders || []).join(', ');
+    el('alwaysUrgentConversations').value = (rules.alwaysUrgentConversations || []).join(', ');
+    el('ignoreConversations').value = (rules.ignoreConversations || []).join(', ');
     el('urgentKeywords').value = (rules.urgentKeywords || []).join(', ');
     el('ignoreKeywords').value = (rules.ignoreKeywords || []).join(', ');
     const qh = rules.quietHours || {};
@@ -110,11 +114,17 @@ export const settingsClientScript = `
   };
   el('copyAdminUrl').onclick = () => navigator.clipboard?.writeText(el('adminUrl').textContent);
   el('copyIngestUrl').onclick = () => navigator.clipboard?.writeText(el('ingestUrl').textContent);
+  el('copyIngestMessageUrl').onclick = () => navigator.clipboard?.writeText(el('ingestMessageUrl').textContent);
   el('rotateIngest').onclick = async () => {
     const res = await apiCall('/settings/rotate-token', { method: 'POST', body: JSON.stringify({ key: 'INGEST_TOKEN' }) });
-    if (res.ok) { el('ingestUrl').textContent = window.location.origin + '/inbound/email?token=' + res.data.token; }
+    if (res.ok) {
+      el('ingestUrl').textContent = window.location.origin + '/inbound/email?token=' + res.data.token;
+      el('ingestMessageUrl').textContent = window.location.origin + '/inbound/message?token=' + res.data.token;
+    }
   };
   el('addTarget').onclick = () => el('targetsContainer').appendChild(createTargetCard({ enabled: true }));
+  el('loadDefaultProfile').onclick = () => renderPromptProfile({ categories: defaultProfileCategories }, true);
+  el('addCategory').onclick = () => el('profileCategoriesContainer').appendChild(createCategoryRow({ enabled: true, priority: 2, notify: 'if_urgent' }));
 
   el('updatePrompt').onclick = async () => {
     const res = await apiCall('/settings', { method: 'POST', body: JSON.stringify({ urgencyPrompt: el('urgencyPrompt').value }) });
@@ -139,9 +149,13 @@ export const settingsClientScript = `
       notifyOnError: el('notifyOnError').checked,
       defaultPriority: Number(el('defaultPriority').value),
       defaultSound: el('defaultSound').value,
+      preferPromptProfile: el('preferPromptProfile').checked,
+      promptProfile: readPromptProfile(),
       rules: {
         alwaysUrgentSenders: el('alwaysUrgentSenders').value,
         neverUrgentSenders: el('neverUrgentSenders').value,
+        alwaysUrgentConversations: el('alwaysUrgentConversations').value,
+        ignoreConversations: el('ignoreConversations').value,
         urgentKeywords: el('urgentKeywords').value,
         ignoreKeywords: el('ignoreKeywords').value,
         quietHours: {
@@ -183,9 +197,48 @@ export const settingsClientScript = `
   const formatVerdict = (label, res) => {
     const d = res.data;
     if (!res.ok) return label + ' failed: ' + (d.error || d.message || res.status);
+    const flags = [
+      d.priority !== undefined ? ('priority=' + d.priority) : '',
+      d.category_id ? ('category=' + d.category_id) : '',
+      d._meta?.suppressedByQuietHours ? 'suppressed=quiet_hours' : '',
+      d._meta?.suppressedByCooldown ? 'suppressed=cooldown' : '',
+      d._meta?.deduplicated ? 'deduplicated=true' : ''
+    ].filter(Boolean).join(', ');
     const summaryLine = d._meta?.summarized === false ? 'Mode: Full message (summarize off)' : ('Summary: ' + d.summary);
-    return label + ': ' + (d.is_urgent ? 'URGENT' : 'Not urgent') + ' [' + d.account_type + '] via ' + (d._meta?.model || 'unknown') + ' (' + (d._meta?.durationMs ?? 0) + 'ms)\\nReason: ' + d.reason + '\\n' + summaryLine;
+    return label + ': ' + (d.is_urgent ? 'URGENT' : 'Not urgent') + ' [' + d.account_type + '] via ' + (d._meta?.model || 'unknown') + ' (' + (d._meta?.durationMs ?? 0) + 'ms)' + (flags ? ' | ' + flags : '') + '\\nReason: ' + d.reason + '\\n' + summaryLine;
   };
+
+  const msgPresets = {
+    chatOutage: { kind: 'chat', provider: 'telegram', convType: 'group', sender: '@oncall', convId: 'ops-warroom', convName: 'Ops War Room', mention: true, reply: false, system: false, quoted: 'Are payments failing?', body: 'prod db is down right now' },
+    groupNoise: { kind: 'chat', provider: 'telegram', convType: 'group', sender: '@bob', convId: 'random', convName: 'Random Chat', mention: false, reply: false, system: false, quoted: '', body: 'anyone want coffee?' },
+    eventAlert: { kind: 'event', provider: 'sentry', convType: 'broadcast', sender: 'sentry@ops', convId: 'api-errors', convName: 'API Errors', mention: false, reply: false, system: false, quoted: '', body: 'CRITICAL: 5xx spike exceeded threshold' }
+  };
+  document.querySelectorAll('[data-msg-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const p = msgPresets[btn.dataset.msgPreset];
+      el('msgKind').value = p.kind;
+      el('msgProvider').value = p.provider;
+      el('msgConvType').value = p.convType;
+      el('msgSender').value = p.sender;
+      el('msgConvId').value = p.convId;
+      el('msgConvName').value = p.convName;
+      el('msgMention').checked = p.mention;
+      el('msgReply').checked = p.reply;
+      el('msgSystem').checked = p.system;
+      el('msgQuoted').value = p.quoted;
+      el('msgBody').value = p.body;
+    };
+  });
+
+  const buildTestMessagePayload = (dryRun) => ({
+    dryRun,
+    source: { kind: el('msgKind').value, provider: el('msgProvider').value.trim() || el('msgKind').value },
+    sender: el('msgSender').value.trim(),
+    conversation: { id: el('msgConvId').value.trim() || 'default', type: el('msgConvType').value, name: el('msgConvName').value.trim() },
+    signals: { mentionsMe: el('msgMention').checked, isReplyToMe: el('msgReply').checked, isSystemEvent: el('msgSystem').checked },
+    quotedMessage: el('msgQuoted').value.trim() || null,
+    bodyText: el('msgBody').value
+  });
 
   el('testAI').onclick = async () => {
     const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
@@ -196,6 +249,14 @@ export const settingsClientScript = `
     const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
     const res = await apiCall('/test/inbound', { method: 'POST', body: JSON.stringify(body) });
     showResult('testResults', formatVerdict('Full Inbound', res), res.ok);
+  };
+  el('testMessageDry').onclick = async () => {
+    const res = await apiCall('/test/message', { method: 'POST', body: JSON.stringify(buildTestMessagePayload(true)) });
+    showResult('testResults', formatVerdict('Message Dry Run', res), res.ok);
+  };
+  el('testMessageFull').onclick = async () => {
+    const res = await apiCall('/test/message', { method: 'POST', body: JSON.stringify(buildTestMessagePayload(false)) });
+    showResult('testResults', formatVerdict('Message Full Pipeline', res), res.ok);
   };
 
   const initialToken = new URLSearchParams(window.location.search).get('token');

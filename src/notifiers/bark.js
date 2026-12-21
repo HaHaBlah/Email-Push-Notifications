@@ -39,7 +39,8 @@ export async function sendBark(target, payload) {
   }
   if (target.sound || payload?.sound) params.set("sound", target.sound || payload.sound);
   if (target.level) params.set("level", target.level);
-  if (target.group) params.set("group", target.group);
+  const group = target.group || payload?.groupKey || payload?.conversationId;
+  if (group) params.set("group", String(group));
   if (target.icon) params.set("icon", target.icon);
   if (target.url) params.set("url", target.url);
 

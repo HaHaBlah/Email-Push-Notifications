@@ -2,7 +2,7 @@ import { listProviders } from "./providers/index.js";
 import { listNotifierSchemas } from "./notifiers/index.js";
 import { handleSettingsRoute } from "./routes/settings.js";
 import { handleTestRoute } from "./routes/diagnostics.js";
-import { handleInboundRoute } from "./routes/inbound.js";
+import { handleInboundRoute, handleInboundMessageRoute } from "./routes/inbound.js";
 import { jsonResponse } from "./routes/auth.js";
 
 export async function handleRequest(request, env) {
@@ -18,6 +18,10 @@ export async function handleRequest(request, env) {
 
   if (url.pathname === "/inbound/email") {
     return handleInboundRoute(request, env);
+  }
+
+  if (url.pathname === "/inbound/message") {
+    return handleInboundMessageRoute(request, env);
   }
 
   if (url.pathname === "/providers" && request.method === "GET") {

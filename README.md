@@ -7,8 +7,8 @@ AI email triage on Cloudflare Workers (`src/worker.js`) and standalone Node.js (
 1. Email arrives via Cloudflare Email Routing (`email()` handler) or HTTP webhook (`POST /inbound/email`, supporting CloudMailin, Resend Inbound, Mailgun, and raw MIME).
 2. `parseEmail()` decodes MIME, RFC 2047 headers, HTML, and webhook JSON payloads.
 3. Pre-triage rules check sender allow/ignore lists and keyword/regex patterns before calling AI, and quiet hours suppress non-priority alerts on schedule.
-4. Remaining mail runs through the selected AI provider (`cloudflare`, `openai`-compatible, `anthropic`, or `gemini`) with sequential model fallback.
-5. Urgent mail dispatches concurrently (`Promise.allSettled`) to enabled matching targets (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`), with optional AI summarization or full-body formatting.
+4. Remaining mail runs through the optional Stage 1 local decision cascade (`local-decision`) and selected AI provider (`cloudflare`, `openai`-compatible, `anthropic`, or `gemini`) with sequential model fallback.
+5. Urgent mail dispatches concurrently (`Promise.allSettled`) to enabled matching targets (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`, `local-mobile`, `apns`, `fcm`), with optional AI summarization or full-body formatting.
 6. Unhandled triage failures alert enabled targets when `notifyOnError` is enabled.
 
 ## Quick Deploy
@@ -40,7 +40,9 @@ This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, create
 
 - **Zero-domain (`workers.dev` + HTTP webhook):** Deploy with `npm run quick-deploy` or `npm run deploy`, open `/settings?token=YOUR_ADMIN_TOKEN`, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
 - **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
-- **Self-hosted Node.js:** Call `startNodeServer({ port: 8787, dataFile: "./data/settings.json", env })` from `src/server.js` using `openai` (OpenAI, OpenRouter, Groq, Ollama), `anthropic`, or `gemini` (no Cloudflare bindings required).
+- **Self-hosted Node.js / Docker:** Run `npm start` or `docker compose up -d` (set `SQLITE_FILE` and `ENABLE_CONVERSATION_BUFFER=true` for persistent SQLite + chat burst buffering).
+- **Vercel / Deno Deploy / Cloudflare DO:** See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for `vercel.json` + Upstash Redis, `deno.js` + Deno KV, and optional `wrangler.do.jsonc` Durable Object buffering.
+- **Direct connectors & `SecretVault`:** Import `outlook-email-pushover/connectors` for read-only **Telegram MTProto** personal chat (optional `telegram` package on Node/Docker), MS Graph, Gmail API, JMAP, IMAP/IDLE, Slack Events, Discord Bot/relay, WhatsApp Cloud/bridge, Teams, Telegram Bot, Matrix, and ops webhooks. Note that opt-in personal Discord user-token relays carry user-side ToS/ban risk.
 
 See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for CLI flags, environment variables, channel setup gotchas, observability, and rollback steps.
 
@@ -60,14 +62,15 @@ See [`package.json`](package.json) for all available scripts (`test`, `deploy`, 
 
 ## Documentation
 
-- [Technical Architecture](docs/ARCHITECTURE.md) — implemented v1 modules, pipeline flow, providers, notifiers, storage, and trust boundaries.
-- [Target Architecture (Phases 5+)](docs/TARGET_ARCHITECTURE.md) — planned hexagonal ports, multi-source envelopes, chat buffering, categorized prompts, and multi-hoster/mobile/SaaS topologies.
+- [Technical Architecture](docs/ARCHITECTURE.md) — implemented v1 + Phases 5–8 modules, pipeline flow, providers, notifiers, connectors, storage, and trust boundaries.
+- [Target Architecture & Topologies](docs/TARGET_ARCHITECTURE.md) — hexagonal ports (Phases 5–8 implemented in `src/`) and separate Mobile/SaaS repository boundaries.
 - [HTTP API & Webhook Reference](docs/API.md) — auth tokens/headers, ingest/settings/diagnostic endpoints, `TriageResult` schema, and `curl` examples.
 - [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, env vars, observability, and rollback.
 - [Code Review Guide](docs/CODE_REVIEW.md) — shift-left review layers, **evidence packets**, Conventional Comments, and checklists.
 - [Contributing Guide](docs/CONTRIBUTING.md) — PR workflow, coding standards, **offline** testing rules, and doc sync triggers.
+- [Mobile SDK & Android Bridge Guide](docs/MOBILE_BRIDGE.md) — `NotificationListenerService` ingest bridge, mobile runtime port mapping, and grouping/collapsing semantics.
 - [Project Plan](docs/PLAN.md) — product scope and Phases 1–8 checklists.
-- [User E2E Testing Plan](docs/E2E_TESTING.md) — stage-by-stage **live** **canary** runbooks (Stages 1–2) and planned UAT **sign-off** contracts (Stages 3–5).
+- [User E2E Testing Plan](docs/E2E_TESTING.md) — stage-by-stage **live** **canary** runbooks and **sign-off** contracts (Stages 1–5).
 - [Agent Instructions](AGENTS.md) — repo entry rules, doc triggers, guardrails, and execution workflow.
 - [Automated Review Policy](REVIEW.md) — **clean-context review** procedure, **risk tiers**, invariants, and learned rules.
 - [Security Policy](.github/SECURITY.md) — private vulnerability reporting and token/prompt security model.
