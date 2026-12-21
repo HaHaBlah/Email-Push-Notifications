@@ -1,6 +1,6 @@
 # User End-to-End Testing Plan
 
-Stage-by-stage **live** verification runbooks (Stages 1–2, implemented today) and planned **sign-off** contracts (Stages 3–5). Automated mocked checks remain in `npm run check`; deploy flags, CLI troubleshooting, and rollback commands live in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md); route contracts and schemas live in [`docs/API.md`](./API.md).
+Stage-by-stage **live** verification runbooks (Stages 1–5, all implemented in `src/`). Automated mocked checks remain in `npm run check`; deploy flags, CLI troubleshooting, and rollback commands live in [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md); route contracts and schemas live in [`docs/API.md`](./API.md).
 
 ## Leading Words & Feedback Loop
 
@@ -51,7 +51,7 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 
 ## Stage 2 — Phase 5 Core: Multi-Source Envelopes, Categorized Prompts, Buffering & Exports
 
-*Status: **Implemented (Phase 5)** — partial HTTP/JSON surface + headless core today.*
+*Status: **Implemented (Phases 5–8)** — HTTP/JSON routes + headless core/connectors available today.*
 
 ### Current Surface Boundaries
 - **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /test/message`, `POST /inbound/email`, `POST /inbound/message`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`, and forwards `parsed.messageId` into `runTriage()` with `DedupeStore` wired on inbound routes.
@@ -103,12 +103,15 @@ Promote each contract below into executable probes (matching `src/` routes, UI l
 **Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
 
 ### Stage 5 — Phase 8: Local Decision Cascade, Mobile SDK Bridge & Multi-Tenant Readiness
+*Status: **Implemented (Phase 8)** — runnable via `outlook-email-pushover/core`, `/providers`, `/notifiers`, and `/connectors`.*
 
-- **Real-world gaps to prove:**
-  - Two-stage cascade resolves clear-cut noise locally (`0` cloud LLM tokens, `green`) and escalates ambiguous `[lowThreshold, highThreshold]` items accurately (`green`).
-  - Separate mobile repo device tests cover physical iOS (`UNUserNotificationCenter`, APNs wakeup, Keychain persistence) and Android (`NotificationListenerService` for Discord/WhatsApp/SMS under screen-off / Doze), plus `groupKey` collapsing/updates.
-  - Multi-tenant isolation (`orgA/user1` vs `orgB/user2`) prevents cross-tenant leakage across settings, dedupe, cursors, and secrets (`red`); `orgLockedPolicies` cannot be weakened by `userOverrides` (`red`); `AuthProvider` rejects unauthenticated or wrong-role access (`red`).
-- **Stage 5 sign-off:** Local cascade telemetry verifies cost savings + escalation accuracy, physical mobile background delivery holds under Doze, and every cross-tenant negative probe stays `red`.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 5.1 | **Two-stage local decision cascade** | Enable `cascade: { enabled: true, lowThreshold: 0.3, highThreshold: 0.75 }` (or pass `decisionInvoker` / `createModelCascade`) and run clear newsletter noise, clear outage, and ambiguous email. | Clear noise/urgent resolve locally (`_meta.source: "decision"`, `escalated: false`, `0` LLM calls, `green`); ambiguous or errored Stage 1 items escalate to LLM (`_meta.cascade.escalated: true`, `green`). |
+| 5.2 | **Mobile channels & Android bridge** | Run `normalizeAndroidNotification()` with Discord, WhatsApp `MessagingStyle`, SMS, and ongoing notifications; dispatch `local-mobile`, `apns`, `fcm`, `ntfy`, `bark`, and `telegram` (`replaceMessageId`) with `groupKey`. | Ongoing alerts return `null` (`red`); mobile/push payloads emit `groupKey`/`thread-id`/`apns-collapse-id`/`collapse_key`/`X-Sequence-ID` and `editMessageText` (`green`). |
+| 5.3 | **Multi-tenant policy locking & RBAC `AuthProvider`** | Attach `createRbacAuthProvider()`, save `orgLockedPolicies` for `orgA`, and probe `/settings`, `/settings/rotate-token`, and `POST /inbound/message` as unauthenticated, `member-a`, `admin-a`, and `member-b` (attempting `tenant: orgA` spoof). | Unauthenticated returns `401` (`red`); non-admin `/settings/rotate-token` returns `403` (`red`); `orgLockedPolicies` cannot be weakened by user overrides (`red`); `orgB` spoof stays scoped to `orgB` (`red`). |
+
+**Stage 5 sign-off:** Local cascade telemetry verifies LLM cost reduction + escalation accuracy, physical mobile background delivery holds per [`docs/MOBILE_BRIDGE.md`](./MOBILE_BRIDGE.md), and every cross-tenant negative probe stays `red`.
 
 ---
 

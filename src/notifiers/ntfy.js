@@ -46,6 +46,8 @@ export async function sendNtfy(target, payloadInput) {
   if (mappedPriority) headers.Priority = mappedPriority;
   if (target.tags) headers.Tags = sanitizeHeaderValue(target.tags);
   if (target.click) headers.Click = sanitizeHeaderValue(target.click);
+  const groupKey = payloadInput.groupKey || payloadInput.conversationId;
+  if (groupKey) headers["X-Sequence-ID"] = sanitizeHeaderValue(String(groupKey).slice(0, 64));
 
   if (target.token) {
     headers.Authorization = `Bearer ${target.token}`;

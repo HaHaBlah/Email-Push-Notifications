@@ -13,6 +13,7 @@ export * from "./email/gmail.js";
 export * from "./email/jmap.js";
 export * from "./email/imap.js";
 export * from "./events/ops-webhook.js";
+export * from "./events/android-notification.js";
 
 export const CONNECTOR_CATALOG = [
   { id: "telegram_mtproto", kind: "chat", mode: "persistent", readOnly: true, label: "Telegram Personal Account (MTProto User API)" },
@@ -26,5 +27,6 @@ export const CONNECTOR_CATALOG = [
   { id: "teams", kind: "chat", mode: "graph_webhook", readOnly: true, label: "Microsoft Teams" },
   { id: "telegram_bot", kind: "chat", mode: "webhook", readOnly: true, label: "Telegram Bot API" },
   { id: "matrix", kind: "chat", mode: "sync_or_appservice", readOnly: true, label: "Matrix / Bridges" },
-  { id: "ops_webhook", kind: "event", mode: "webhook", readOnly: true, label: "Ops & Generic Event Webhooks" }
+  { id: "ops_webhook", kind: "event", mode: "webhook", readOnly: true, label: "Ops & Generic Event Webhooks" },
+  { id: "android_notification", kind: "notification", mode: "mobile_bridge", readOnly: true, label: "Android NotificationListenerService Bridge" }
 ];

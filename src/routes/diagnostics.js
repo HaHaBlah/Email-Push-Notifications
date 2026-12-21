@@ -3,7 +3,7 @@ import { runTriage, triageEnvelope } from "../core/triage.js";
 import { normalizeInboundMessagePayload } from "../core/inbound-message.js";
 import { dispatchNotifications, getNotificationTargets, getSettings } from "../core/settings.js";
 import { sendTestToTarget, fetchTelegramChats } from "../notifiers/index.js";
-import { verifyToken, jsonResponse } from "./auth.js";
+import { authorizeRequest, jsonResponse } from "./auth.js";
 
 async function extractTestEmail(request, maxBodyLength) {
   if (request.method === "GET") {
@@ -27,17 +27,25 @@ async function extractTestEmail(request, maxBodyLength) {
 
 export async function handleTestRoute(request, env) {
   const url = new URL(request.url);
-  const adminToken = await verifyToken(request, env, "ADMIN_TOKEN", "X-Admin-Token");
-  if (!adminToken) {
-    return new Response("Unauthorized", { status: 401 });
+  const auth = await authorizeRequest(request, env, {
+    scope: "diagnostics",
+    key: "ADMIN_TOKEN",
+    headerName: "X-Admin-Token",
+    requiredRoles: ["org_admin", "member"],
+    route: url.pathname
+  });
+  if (!auth.ok) {
+    return new Response(auth.error, { status: auth.status });
   }
+  const tenant = auth.tenant;
 
   if (url.pathname === "/test/inbound") {
-    const settings = await getSettings(env);
+    const settings = await getSettings(env, tenant);
     const parsed = await extractTestEmail(request, settings.maxBodyLength);
     try {
       const result = await runTriage(parsed.from || "Unknown Sender", parsed.subject || "(No Subject)", parsed.body || "", env, {
         settings,
+        tenant,
         to: parsed.to,
         date: parsed.date,
         messageId: parsed.messageId,
@@ -50,7 +58,7 @@ export async function handleTestRoute(request, env) {
   }
 
   if (url.pathname === "/test/message" && request.method === "POST") {
-    const settings = await getSettings(env);
+    const settings = await getSettings(env, tenant);
     let body;
     try {
       body = await request.json();
@@ -68,6 +76,7 @@ export async function handleTestRoute(request, env) {
       const result = await triageEnvelope(envelope, env, {
         dryRun,
         settings,
+        tenant,
         dispatchNotifications: dryRun ? undefined : dispatchNotifications
       });
       return jsonResponse(result);
@@ -77,12 +86,13 @@ export async function handleTestRoute(request, env) {
   }
 
   if (url.pathname === "/test/ai") {
-    const settings = await getSettings(env);
+    const settings = await getSettings(env, tenant);
     const body = await request.json().catch(() => ({}));
     try {
       const result = await runTriage(body.sender || "test@example.com", body.subject || "Test", body.body || "", env, {
         dryRun: true,
         settings,
+        tenant,
         to: body.to,
         date: body.date
       });
@@ -117,7 +127,7 @@ export async function handleTestRoute(request, env) {
 
   if (url.pathname.startsWith("/test/notify/")) {
     const targetId = url.pathname.split("/").pop();
-    const targets = await getNotificationTargets(env);
+    const targets = await getNotificationTargets(env, tenant);
     const target = targets.find((t) => t.id === targetId || t.type === targetId);
     if (!target) {
       return jsonResponse({ targetId, status: "error", message: `Target not found: ${targetId}` }, 404);

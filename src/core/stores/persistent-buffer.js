@@ -7,17 +7,12 @@ function emptyState(tenant, envelope) {
   return {
     tenant, accountId: envelope.accountId, source: { ...envelope.source },
     conversation: { ...envelope.conversation }, pending: [], context: [],
-    recentArrivalTimes: [], firstPendingAt: null, nextFlushAt: null,
-    lastAlertedAt: null, lastAlertPriority: null
+    recentArrivalTimes: [], firstPendingAt: null, nextFlushAt: null, lastAlertedAt: null, lastAlertPriority: null
   };
 }
-
 function isEmptyContent(envelope) {
-  return !String(envelope?.bodyText || "").trim()
-    && !(Array.isArray(envelope?.attachmentsMeta) && envelope.attachmentsMeta.length > 0)
-    && !(Array.isArray(envelope?.signals?.attachmentTypes) && envelope.signals.attachmentTypes.length > 0);
+  return !String(envelope?.bodyText || "").trim() && !(envelope?.attachmentsMeta?.length > 0) && !(envelope?.signals?.attachmentTypes?.length > 0);
 }
-
 function mergeAlertMeta(target, candidate) {
   if (!candidate || candidate.lastAlertedAt === null || candidate.lastAlertedAt === undefined) return;
   if (target.lastAlertedAt === null || candidate.lastAlertedAt >= target.lastAlertedAt) {
@@ -39,30 +34,17 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
   const now = typeof options.now === "function" ? options.now : () => Date.now();
   const schedule = typeof options.schedule === "function" ? options.schedule : (fn, ms) => setTimeout(fn, ms);
   const cancel = typeof options.cancel === "function" ? options.cancel : (id) => clearTimeout(id);
-  const timers = new Map();
-  const cache = new Map();
-  const knownIndexKeys = new Set();
-  const activeFlushes = new Map();
-  const pendingAlerts = new Map();
-  const locks = new Map();
+  const timers = new Map(), cache = new Map(), knownIndexKeys = new Set();
+  const activeFlushes = new Map(), pendingAlerts = new Map(), locks = new Map();
 
-  const clearTimer = (key) => {
-    const id = timers.get(key);
-    if (id !== undefined) { cancel(id); timers.delete(key); }
-  };
-
+  const clearTimer = (key) => { const id = timers.get(key); if (id !== undefined) { cancel(id); timers.delete(key); } };
   const withLock = (key, fn) => {
     const prev = locks.get(key) || Promise.resolve();
     const next = prev.then(fn, fn);
     locks.set(key, next.finally(() => { if (locks.get(key) === next) locks.delete(key); }));
     return next;
   };
-
-  const readIndex = async () => {
-    const list = await stateStore.getJson(indexKey);
-    return Array.isArray(list) ? list : [];
-  };
-
+  const readIndex = async () => { const list = await stateStore.getJson(indexKey); return Array.isArray(list) ? list : []; };
   const addToIndex = async (key) => {
     if (knownIndexKeys.has(key)) return;
     await withLock("__index__", async () => {
@@ -71,7 +53,6 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       knownIndexKeys.add(key);
     });
   };
-
   const removeFromIndex = async (key) => {
     knownIndexKeys.delete(key);
     await withLock("__index__", async () => {
@@ -80,13 +61,11 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       if (next.length !== list.length) await stateStore.putJson(indexKey, next);
     });
   };
-
   const loadState = async (key) => {
     const stored = await stateStore.getJson(stateKey(key));
     if (stored && typeof stored === "object") { cache.set(key, stored); return stored; }
     return cache.get(key) || null;
   };
-
   const saveState = async (key, state) => {
     mergeAlertMeta(state, pendingAlerts.get(key));
     cache.set(key, state);
@@ -101,9 +80,7 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       clearTimer(key);
       const currentMs = now();
       const ttlMs = Number(config.contextTtlMs);
-      if (Number.isFinite(ttlMs) && ttlMs > 0) {
-        state.context = (state.context || []).filter((item) => currentMs - item.bufferedAt <= ttlMs);
-      }
+      if (Number.isFinite(ttlMs) && ttlMs > 0) state.context = (state.context || []).filter((item) => currentMs - item.bufferedAt <= ttlMs);
       const prevFirstPendingAt = state.firstPendingAt;
       const messages = state.pending.splice(0, state.pending.length);
       const contextMessages = (state.context || []).map(({ bufferedAt: _bufferedAt, ...msg }) => msg);
@@ -162,10 +139,8 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
     const outcome = await withLock(key, async () => {
       const currentMs = now();
       const existingState = await loadState(key);
-      const isCountable = config.burstThreshold > 0
-        && (envelope.conversation.type === "group" || envelope.conversation.type === "channel")
-        && !(config.dropSystemEvents !== false && envelope.signals?.isSystemEvent)
-        && !(config.dropEmptyMessages !== false && isEmptyContent(envelope));
+      const isCountable = config.burstThreshold > 0 && (envelope.conversation.type === "group" || envelope.conversation.type === "channel")
+        && !(config.dropSystemEvents !== false && envelope.signals?.isSystemEvent) && !(config.dropEmptyMessages !== false && isEmptyContent(envelope));
       const preWindowMs = Number(config.burstWindowMs) > 0 ? Number(config.burstWindowMs) : DEFAULT_BUFFER_CONFIG.burstWindowMs;
       const previewState = isCountable
         ? { recentArrivalTimes: [...(existingState?.recentArrivalTimes || []).filter((ts) => currentMs - ts <= preWindowMs), currentMs] }
@@ -182,12 +157,9 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       const isVip = Boolean(matchesSenderPattern(envelope.sender, effectiveSettings?.rules?.alwaysUrgentSenders));
       const isDirect = Boolean(filter.directTrigger || isVip || matchesConversationPattern(envelope.conversation, effectiveSettings?.rules?.alwaysUrgentConversations));
       const ruleSettings = effectiveSettings && config.allowMentionsInMuted && isDirect
-        ? { ...effectiveSettings, rules: { ...(effectiveSettings.rules || {}), ignoreConversations: [] } }
-        : effectiveSettings;
+        ? { ...effectiveSettings, rules: { ...(effectiveSettings.rules || {}), ignoreConversations: [] } } : effectiveSettings;
       const ruleVerdict = evaluatePreRules(envelope, ruleSettings);
-      if (ruleVerdict && ruleVerdict.is_urgent === false) {
-        return { action: "ignored", key, reason: ruleVerdict._ruleMatch?.rule || "rule", ruleVerdict, envelope };
-      }
+      if (ruleVerdict && ruleVerdict.is_urgent === false) return { action: "ignored", key, reason: ruleVerdict._ruleMatch?.rule || "rule", ruleVerdict, envelope };
       const state = existingState || emptyState(tenant, envelope);
       state.conversation = { ...state.conversation, ...envelope.conversation };
       if (isCountable) state.recentArrivalTimes = previewState.recentArrivalTimes;
@@ -196,8 +168,7 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       if (ruleVerdict?.is_urgent === true) { await saveState(key, state); return { flushReason: "urgent_fast_path", ruleVerdict }; }
       if (state.pending.length >= Math.max(1, Number(config.maxBatchSize) || 1)) { await saveState(key, state); return { flushReason: "max_batch_size" }; }
       const maxWaitDeadline = state.firstPendingAt + Math.max(0, Number(config.maxWaitMs) || 0);
-      const debounceDeadline = currentMs + Math.max(0, Number(config.debounceMs) || 0);
-      state.nextFlushAt = Math.min(debounceDeadline, maxWaitDeadline);
+      state.nextFlushAt = Math.min(currentMs + Math.max(0, Number(config.debounceMs) || 0), maxWaitDeadline);
       const flushReason = state.nextFlushAt === maxWaitDeadline ? "max_wait" : "debounce";
       await saveState(key, state);
       if (config.autoSchedule !== false) {
@@ -223,10 +194,7 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       const out = [];
       for (const key of await readIndex()) {
         const state = await loadState(key);
-        if (state && state.pending?.length > 0 && state.nextFlushAt !== null && state.nextFlushAt <= atMs) {
-          const item = await flush(key, { reason: "due" });
-          if (item) out.push(item);
-        }
+        if (state && state.pending?.length > 0 && state.nextFlushAt !== null && state.nextFlushAt <= atMs) { const item = await flush(key, { reason: "due" }); if (item) out.push(item); }
       }
       return out;
     },
@@ -239,15 +207,13 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
       return out;
     },
     shouldSuppressAlert(key, priority = 0, atMs = now()) {
-      const state = cache.get(key);
-      const pending = pendingAlerts.get(key);
+      const state = cache.get(key), pending = pendingAlerts.get(key);
       const lastAlertedAt = pending?.lastAlertedAt ?? state?.lastAlertedAt ?? null;
       const lastAlertPriority = pending?.lastAlertPriority ?? state?.lastAlertPriority ?? null;
       const cooldownMs = Number(config.alertCooldownMs) || 0;
-      const meta = { lastAlertedAt, lastAlertPriority };
-      if (cooldownMs <= 0 || lastAlertedAt === null || atMs - lastAlertedAt >= cooldownMs) return { suppressed: false, escalated: false, ...meta };
+      if (cooldownMs <= 0 || lastAlertedAt === null || atMs - lastAlertedAt >= cooldownMs) return { suppressed: false, escalated: false, lastAlertedAt, lastAlertPriority };
       const escalated = Number(priority) > Number(lastAlertPriority ?? -1);
-      return { suppressed: !escalated, escalated, ...meta };
+      return { suppressed: !escalated, escalated, lastAlertedAt, lastAlertPriority };
     },
     recordAlert(key, priority = 0, atMs = now()) {
       const meta = { lastAlertedAt: atMs, lastAlertPriority: Number(priority) || 0 };
@@ -266,10 +232,7 @@ export function createPersistentConversationBuffer(stateStore, options = {}) {
     },
     async getState(key) { const state = await loadState(key); return state ? structuredClone(state) : null; },
     async clear(key) {
-      await withLock(key, async () => {
-        clearTimer(key); cache.delete(key); pendingAlerts.delete(key);
-        if (typeof stateStore.delete === "function") await stateStore.delete(stateKey(key));
-      });
+      await withLock(key, async () => { clearTimer(key); cache.delete(key); pendingAlerts.delete(key); if (typeof stateStore.delete === "function") await stateStore.delete(stateKey(key)); });
       await removeFromIndex(key);
     },
     dispose() { for (const key of timers.keys()) clearTimer(key); timers.clear(); }

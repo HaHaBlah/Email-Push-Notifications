@@ -6,7 +6,7 @@ import { createStoreBackedDedupeStore } from "../core/sync-stores.js";
 import { normalizeInboundMessagePayload } from "../core/inbound-message.js";
 import { resolveBatchMode } from "../core/conversation-buffer.js";
 import { createDurableObjectBufferClient } from "../runtimes/cloudflare-do-buffer.js";
-import { verifyToken, jsonResponse } from "./auth.js";
+import { authorizeRequest, jsonResponse } from "./auth.js";
 
 const DEFAULT_MAX_INBOUND_BYTES = 524288;
 
@@ -16,8 +16,8 @@ export function resolveDedupeStore(env) {
   return store ? createStoreBackedDedupeStore(store) : undefined;
 }
 
-export async function notifyFailure(env, sender, subject, err) {
-  const settings = await getSettings(env);
+export async function notifyFailure(env, sender, subject, err, tenant) {
+  const settings = await getSettings(env, tenant);
   if (settings.notifyOnError === false) return;
 
   await dispatchNotifications(env, {
@@ -25,7 +25,7 @@ export async function notifyFailure(env, sender, subject, err) {
     message: `Failed to triage email from ${sender} ("${String(subject || "").slice(0, 40)}").\nError: ${String(err?.message || err).slice(0, 150)}`,
     sound: "falling",
     priority: 0
-  });
+  }, { tenant });
 }
 
 function getByteLength(text) {
@@ -33,15 +33,21 @@ function getByteLength(text) {
 }
 
 export async function handleInboundRoute(request, env) {
-  const ingestToken = await verifyToken(request, env, "INGEST_TOKEN", "X-Ingest-Token");
-  if (!ingestToken) {
-    return new Response("Unauthorized", { status: 401 });
+  const auth = await authorizeRequest(request, env, {
+    scope: "ingest",
+    key: "INGEST_TOKEN",
+    headerName: "X-Ingest-Token",
+    route: "/inbound/email"
+  });
+  if (!auth.ok) {
+    return new Response(auth.error, { status: auth.status });
   }
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  const settings = await getSettings(env);
+  const tenant = auth.tenant;
+  const settings = await getSettings(env, tenant);
   const rawBody = await request.text();
   const parsed = await parseEmail(rawBody, { maxBodyLength: settings.maxBodyLength });
   const sender = parsed.from || "Unknown Sender";
@@ -51,6 +57,7 @@ export async function handleInboundRoute(request, env) {
   try {
     const result = await runTriage(sender, subject, bodyText, env, {
       settings,
+      tenant,
       to: parsed.to,
       date: parsed.date,
       messageId: parsed.messageId,
@@ -61,7 +68,7 @@ export async function handleInboundRoute(request, env) {
   } catch (err) {
     console.error("Inbound Processing Error:", err);
     try {
-      await notifyFailure(env, sender, subject, err);
+      await notifyFailure(env, sender, subject, err, tenant);
     } catch (pushErr) {
       console.error("Failed to send failure alert:", pushErr);
     }
@@ -70,9 +77,14 @@ export async function handleInboundRoute(request, env) {
 }
 
 export async function handleInboundMessageRoute(request, env) {
-  const ingestToken = await verifyToken(request, env, "INGEST_TOKEN", "X-Ingest-Token");
-  if (!ingestToken) {
-    return new Response("Unauthorized", { status: 401 });
+  const auth = await authorizeRequest(request, env, {
+    scope: "ingest",
+    key: "INGEST_TOKEN",
+    headerName: "X-Ingest-Token",
+    route: "/inbound/message"
+  });
+  if (!auth.ok) {
+    return new Response(auth.error, { status: auth.status });
   }
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
@@ -91,7 +103,9 @@ export async function handleInboundMessageRoute(request, env) {
     return jsonResponse({ error: "Invalid JSON payload" }, 400);
   }
 
-  const tenant = payload?.tenant ?? payload?.envelope?.tenant;
+  const tenant = auth.isCapabilityToken
+    ? (payload?.tenant ?? payload?.envelope?.tenant ?? auth.tenant)
+    : auth.tenant;
   const settings = await getSettings(env, tenant);
   let envelope;
   try {
@@ -125,7 +139,7 @@ export async function handleInboundMessageRoute(request, env) {
     console.error("Inbound Message Processing Error:", err);
     if (!err?.alerted) {
       try {
-        await notifyFailure(env, senderLabel, subjectLabel, err);
+        await notifyFailure(env, senderLabel, subjectLabel, err, tenant);
       } catch (pushErr) {
         console.error("Failed to send failure alert:", pushErr);
       }

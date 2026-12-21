@@ -13,6 +13,8 @@ All HTTP routes execute via `handleRequest` in [`src/app.js`](../src/app.js) ide
 
 When unset in environment variables/secrets, `getOrInitToken()` generates a UUID on first request and persists it in `SETTINGS_KV` / `SETTINGS_STORE`. When `env.ADMIN_TOKEN` or `env.INGEST_TOKEN` is set, `getOrInitToken()` returns the env value first.
 
+When a pluggable `env.AUTH_PROVIDER` (`createRbacAuthProvider` in `src/core/auth-provider.js`) is attached, `authorizeRequest()` delegates authentication, returns `401 Unauthorized` when unauthenticated or `403 Forbidden` when role requirements fail (e.g., `org_admin` required on `/settings/rotate-token`), and pins tenant isolation strictly to the authenticated `auth.tenant` (ignoring untrusted `payload.tenant` hints on `POST /inbound/message`).
+
 > **Security best practice:** Send `Authorization: Bearer <TOKEN>` or `X-Admin-Token` / `X-Ingest-Token` headers from programmatic and webhook clients so credentials stay out of URL logs and browser history.
 
 ---
@@ -22,8 +24,8 @@ When unset in environment variables/secrets, `getOrInitToken()` generates a UUID
 | Method | Path | Response |
 |--------|------|----------|
 | `GET` | `/` (or unmatched paths) | Plain-text health check (`Email triage worker is active.`) |
-| `GET` | `/providers` | `{ providers: [...] }` metadata from `PROVIDER_CATALOG` |
-| `GET` | `/notifiers` | `{ notifiers: [...] }` channel schemas and field definitions from `NOTIFIER_REGISTRY` |
+| `GET` | `/providers` | `{ providers: [...] }` metadata from `PROVIDER_CATALOG` (includes `kind: "llm" | "decision"` and `local-decision`) |
+| `GET` | `/notifiers` | `{ notifiers: [...] }` channel schemas and field definitions from `NOTIFIER_REGISTRY` (12 channels incl. `local-mobile`, `apns`, `fcm`) |
 
 ---
 
@@ -41,6 +43,7 @@ Ingests an incoming email, runs pre-rules/AI triage (with `DedupeStore` when `Me
 - **Responses:**
   - `200 OK`: `{ "status": "processed", "triage": { ...TriageResult } }`
   - `401 Unauthorized`: Invalid or missing `INGEST_TOKEN`
+  - `403 Forbidden`: Authenticated `AUTH_PROVIDER` principal lacks required role
   - `405 Method not allowed`: Non-`POST` request
   - `500 Internal Server Error`: `{ "error": "Email processing failed", "details": "..." }` (also invokes `notifyFailure()` if `notifyOnError !== false`)
 
@@ -54,6 +57,7 @@ Ingests a canonical `MessageEnvelope` or shorthand JSON payload (Apple Shortcuts
   - `200 OK`: `{ "status": "processed", "triage": { ...TriageResult } }` (immediate mode) or `{ "status": "buffered" | "dropped" | "ignored" | "flushed", ... }` (buffered mode)
   - `400 Bad Request`: Invalid JSON or missing content (`text`/`body`/`subject`/`attachmentsMeta`)
   - `401 Unauthorized`: Invalid or missing `INGEST_TOKEN`
+  - `403 Forbidden`: Authenticated `AUTH_PROVIDER` principal lacks required role
   - `405 Method not allowed`: Non-`POST` request
   - `413 Payload Too Large`: Body exceeds `MAX_INBOUND_BYTES`
   - `500 Internal Server Error`: `{ "error": "Message processing failed", "details": "..." }` (also invokes `notifyFailure()` if `notifyOnError !== false`)
@@ -62,12 +66,12 @@ Ingests a canonical `MessageEnvelope` or shorthand JSON payload (Apple Shortcuts
 
 ## Settings Management (`ADMIN_TOKEN`)
 
-All `/settings*` routes require `ADMIN_TOKEN` (`401 Unauthorized` otherwise).
+All `/settings*` routes require `ADMIN_TOKEN` (or `env.AUTH_PROVIDER`, returning `401 Unauthorized` / `403 Forbidden` — `/settings/rotate-token` requires `org_admin`).
 
 | Method | Path | Behavior |
 |--------|------|----------|
-| `GET` | `/settings` | Serves the HTML **single-page harness** by default, or `{ ...settings, _meta: { ingestToken } }` when `Accept` includes `application/json` |
-| `POST` | `/settings` | Partial merge update (normalizing `rules` including `alwaysUrgentConversations` / `ignoreConversations`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
+| `GET` | `/settings` | Serves the HTML **single-page harness** by default, or `{ ...settings, _meta: { ingestToken, tenant } }` when `Accept` includes `application/json` |
+| `POST` | `/settings` | Partial merge update (normalizing `rules`, `cascade`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering; strips forbidden vault keys); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
 | `GET` | `/settings/export` | Downloads settings JSON (`Content-Disposition: attachment; filename="email-triage-settings.json"`) |
 | `POST` | `/settings/import` | Merges and saves exported settings JSON; returns `200` `{ "success": true, "settings": ... }` |
 | `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS` (`{ "keepTargets": true }` preserves `notificationTargets`); returns `200` `{ "success": true, "settings": ... }` |
@@ -77,7 +81,7 @@ All `/settings*` routes require `ADMIN_TOKEN` (`401 Unauthorized` otherwise).
 
 ## Pipeline Diagnostics (`ADMIN_TOKEN`)
 
-All `/test/*` routes require `ADMIN_TOKEN` (`401 Unauthorized` otherwise).
+All `/test/*` routes require `ADMIN_TOKEN` (or `env.AUTH_PROVIDER`, returning `401 Unauthorized` / `403 Forbidden`).
 
 ### `GET` or `POST /test/inbound`
 Runs a **synthetic** built-in email (`GET`) or supplied JSON/raw MIME payload (`POST`) through the full parse → pre-rules/AI triage → notification dispatch pipeline.
@@ -144,7 +148,7 @@ Calls Telegram's `getUpdates` API using `{ "botToken": "..." }` to list recent `
 }
 ```
 
-`_meta.source` is `"ai"`, `"rule"`, `"hook"` (when short-circuited by `beforeModel`), or `"dedupe"` (when skipped by `DedupeStore`). When using legacy v1 prompts without a `PromptProfile`, `category_id` is `null`, `confidence` is `null` unless supplied by the model, and `priority` falls back to rule priority or `settings.defaultPriority` (`0` when non-urgent).
+`_meta.source` is `"ai"`, `"decision"` (when resolved locally by Stage 1 cascade), `"rule"`, `"hook"` (when short-circuited by `beforeModel`), or `"dedupe"` (when skipped by `DedupeStore`). When cascade is enabled, `_meta.cascade` reports `{ stage, escalated, decisionScore, decisionLabel, escalationReason? }`. When using legacy v1 prompts without a `PromptProfile`, `category_id` is `null`, `confidence` is `null` unless supplied by the model, and `priority` falls back to rule priority or `settings.defaultPriority` (`0` when non-urgent).
 
 ---
 

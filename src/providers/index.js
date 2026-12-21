@@ -2,10 +2,14 @@ import { invokeModel as invokeCloudflare } from "./cloudflare.js";
 import { invokeOpenAI } from "./openai.js";
 import { invokeAnthropic } from "./anthropic.js";
 import { invokeGemini } from "./gemini.js";
+import { createLocalDecisionProvider, normalizeDecisionOutput, createModelCascade } from "./decision.js";
+
+const defaultDecisionProvider = createLocalDecisionProvider();
 
 export const PROVIDER_CATALOG = {
   cloudflare: {
     id: "cloudflare",
+    kind: "llm",
     label: "Cloudflare Workers AI",
     defaultModels: [
       "cloudflare/auto",
@@ -20,6 +24,7 @@ export const PROVIDER_CATALOG = {
   },
   openai: {
     id: "openai",
+    kind: "llm",
     label: "OpenAI-Compatible (OpenAI / OpenRouter / Groq / Ollama)",
     defaultModels: ["gpt-4o-mini"],
     defaultBaseUrl: "https://api.openai.com/v1",
@@ -30,6 +35,7 @@ export const PROVIDER_CATALOG = {
   },
   anthropic: {
     id: "anthropic",
+    kind: "llm",
     label: "Anthropic (Claude)",
     defaultModels: ["claude-3-5-haiku-latest"],
     defaultBaseUrl: "https://api.anthropic.com/v1",
@@ -40,6 +46,7 @@ export const PROVIDER_CATALOG = {
   },
   gemini: {
     id: "gemini",
+    kind: "llm",
     label: "Google Gemini",
     defaultModels: ["gemini-2.5-flash"],
     defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -47,6 +54,16 @@ export const PROVIDER_CATALOG = {
     supportsBaseUrl: true,
     supportsGateway: false,
     invoke: invokeGemini
+  },
+  "local-decision": {
+    id: "local-decision",
+    kind: "decision",
+    label: "Local Decision Classifier",
+    defaultModels: ["heuristic-v1"],
+    requiresApiKey: false,
+    supportsBaseUrl: false,
+    supportsGateway: false,
+    invoke: defaultDecisionProvider.invoke
   }
 };
 
@@ -66,6 +83,9 @@ export function listProviders() {
 export function createModelInvoker(settings = {}, env = {}) {
   const providerName = settings.aiProvider || env?.AI_PROVIDER || "cloudflare";
   const provider = getProvider(providerName);
+  if (provider.kind === "decision") {
+    throw new Error(`Provider '${providerName}' is a decision classifier; configure it via cascade.decisionProvider instead of aiProvider`);
+  }
   const options = {
     aiGatewayId: settings.aiGatewayId ?? env?.AI_GATEWAY_ID,
     apiKey: settings.aiApiKey,
@@ -79,4 +99,4 @@ export function createModelInvoker(settings = {}, env = {}) {
   return (runtimeEnv, model, prompt) => provider.invoke(runtimeEnv || env, model, prompt, options);
 }
 
-export { invokeCloudflare, invokeOpenAI, invokeAnthropic, invokeGemini };
+export { invokeCloudflare, invokeOpenAI, invokeAnthropic, invokeGemini, createLocalDecisionProvider, normalizeDecisionOutput, createModelCascade };

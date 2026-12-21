@@ -40,16 +40,20 @@ export async function sendTelegram(target, payloadInput) {
     ? formatFullTelegramHtml(payloadInput)
     : `${title ? `<b>${escapeMarkup(title)}</b>\n` : ""}${escapeMarkup(message)}`;
 
-  const url = `https://api.telegram.org/bot${target.botToken}/sendMessage`;
+  const isEdit = payloadInput.replaceMessageId !== undefined && payloadInput.replaceMessageId !== null && payloadInput.replaceMessageId !== "";
+  const method = isEdit ? "editMessageText" : "sendMessage";
+  const url = `https://api.telegram.org/bot${target.botToken}/${method}`;
   const payload = {
     chat_id: target.chatId,
     text,
     parse_mode: "HTML"
   };
-  if (target.threadId) {
+  if (isEdit) {
+    payload.message_id = Number(payloadInput.replaceMessageId) || payloadInput.replaceMessageId;
+  } else if (target.threadId) {
     payload.message_thread_id = Number(target.threadId) || target.threadId;
   }
-  if (target.silent === true) {
+  if (!isEdit && target.silent === true) {
     payload.disable_notification = true;
   }
 

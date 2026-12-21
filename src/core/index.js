@@ -2,6 +2,8 @@ export * from "./config.js";
 export * from "./store.js";
 export * from "./stores/persistent-buffer.js";
 export * from "./secret-vault.js";
+export * from "./org-policy.js";
+export * from "./auth-provider.js";
 export * from "./sync-stores.js";
 export * from "./context.js";
 export * from "./envelope.js";

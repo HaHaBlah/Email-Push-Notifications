@@ -7,6 +7,9 @@ import { sendPushbullet } from "./pushbullet.js";
 import { sendDiscord } from "./discord.js";
 import { sendSlack } from "./slack.js";
 import { sendWebhook } from "./webhook.js";
+import { sendLocalMobile } from "./local-mobile.js";
+import { sendApns } from "./apns.js";
+import { sendFcm } from "./fcm.js";
 
 export const NOTIFIER_REGISTRY = {
   ntfy: {
@@ -114,6 +117,41 @@ export const NOTIFIER_REGISTRY = {
       { key: "headers", label: "Custom Headers (JSON)", placeholder: "{\"Authorization\":\"Bearer ...\"}" }
     ],
     send: sendWebhook
+  },
+  "local-mobile": {
+    type: "local-mobile",
+    label: "Local Mobile Notification (On-Device Bridge)",
+    defaultPayload: { title: "Test Notification", message: "This is a test notification from email triage.", priority: 1 },
+    fields: [
+      { key: "channelId", label: "Android Channel ID", placeholder: "triage-alerts" },
+      { key: "callbackUrl", label: "Optional Local Bridge URL", placeholder: "http://127.0.0.1:9000/notify" },
+      { key: "interruptionLevel", label: "iOS Interruption Level", placeholder: "active | timeSensitive" }
+    ],
+    send: sendLocalMobile
+  },
+  apns: {
+    type: "apns",
+    label: "Apple Push Notification service (APNs)",
+    defaultPayload: { title: "Test Notification", message: "This is a test notification from email triage.", priority: 1 },
+    fields: [
+      { key: "deviceToken", label: "Device Token", required: true, type: "password", placeholder: "APNs hex token" },
+      { key: "topic", label: "App Bundle ID (apns-topic)", required: true, placeholder: "com.example.triage" },
+      { key: "jwt", label: "Provider JWT", required: true, type: "password", placeholder: "ES256 JWT" },
+      { key: "sandbox", label: "Use Sandbox", placeholder: "false" }
+    ],
+    send: sendApns
+  },
+  fcm: {
+    type: "fcm",
+    label: "Firebase Cloud Messaging (FCM HTTP v1)",
+    defaultPayload: { title: "Test Notification", message: "This is a test notification from email triage.", priority: 1 },
+    fields: [
+      { key: "projectId", label: "Firebase Project ID", required: true, placeholder: "my-firebase-project" },
+      { key: "deviceToken", label: "Registration Token", required: true, type: "password", placeholder: "FCM token" },
+      { key: "accessToken", label: "OAuth2 Access Token", required: true, type: "password", placeholder: "ya29..." },
+      { key: "channelId", label: "Android Channel ID", placeholder: "triage-alerts" }
+    ],
+    send: sendFcm
   }
 };
 
@@ -151,5 +189,8 @@ export {
   sendPushbullet,
   sendDiscord,
   sendSlack,
-  sendWebhook
+  sendWebhook,
+  sendLocalMobile,
+  sendApns,
+  sendFcm
 };

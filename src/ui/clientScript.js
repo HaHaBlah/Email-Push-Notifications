@@ -41,7 +41,7 @@ export const settingsClientScript = `
   const renderProviderOptions = (current) => {
     const select = el('aiProvider');
     select.innerHTML = '';
-    providerCatalog.forEach((p) => {
+    providerCatalog.filter((p) => p.kind !== 'decision').forEach((p) => {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.label;
