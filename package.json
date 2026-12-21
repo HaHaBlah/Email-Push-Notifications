@@ -11,12 +11,17 @@
     "./notifiers": "./src/notifiers/index.js",
     "./app": "./src/app.js",
     "./server": "./src/server.js",
-    "./worker": "./src/worker.js"
+    "./worker": "./src/worker.js",
+    "./stores": "./src/core/store.js",
+    "./runtimes/vercel": "./src/runtimes/vercel.js",
+    "./runtimes/deno": "./src/runtimes/deno.js",
+    "./runtimes/cloudflare-do": "./src/runtimes/cloudflare-do-buffer.js"
   },
   "bin": {
     "outlook-email-pushover": "./scripts/deploy-cloudflare.js"
   },
   "scripts": {
+    "start": "node scripts/start-server.js",
     "test": "node --test",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

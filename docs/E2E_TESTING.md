@@ -54,11 +54,10 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 *Status: **Implemented (Phase 5)** — partial HTTP/JSON surface + headless core today.*
 
 ### Current Surface Boundaries
-- **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /inbound/email`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`.
-- **Headless core only (no HTTP route until Phase 6):** Lifecycle hooks, `ConversationBuffer`, `DedupeStore` / `SyncCursorStore`, chat/event/notification envelopes, and `EnvelopeBatch`.
-- **Verified quirks in v1 UI:**
-  - In `src/core/envelope.js`, email `conversation.name` is `subject` and `conversation.id` is `threadId || messageId || subject || "default"`. Current HTTP/Email Routing callers (`src/routes/inbound.js`, `src/routes/diagnostics.js`, `src/worker.js`) do not yet forward `parsed.messageId` into `runTriage()`, so `conversation.id` falls back to `subject` today; use `name:<subject-substring>` so rules stay valid once `messageId` is wired in Phase 6.
-  - Clicking **Save All Settings** preserves `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, and `ignoreConversations`, but rebuilds `notificationTargets` via `readTargetCard()` and drops target `categories`. Seed target `categories` via `POST /settings` *after* UI target saves until Phase 6 extends the UI.
+- **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /test/message`, `POST /inbound/email`, `POST /inbound/message`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`, and forwards `parsed.messageId` into `runTriage()` with `DedupeStore` wired on inbound routes.
+- **Headless core only (no direct connector route until Phase 7):** Lifecycle hooks, `SyncCursorStore`, and direct OAuth/MTProto connectors.
+- **Verified notes:**
+  - `/settings` now edits `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, `ignoreConversations`, and target `categories` losslessly on **Save All Settings** (Phase 6).
   - Before PR merge, Deploy button and `npx` point at `main`; run `npm run quick-deploy -- --name email-triage-canary` from the branch checkout to test unreleased commits.
 
 ### Stage 2 Probes
@@ -80,14 +79,16 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 Promote each contract below into executable probes (matching `src/` routes, UI labels, and flags) in the same commit that implements its phase in [`docs/PLAN.md`](./PLAN.md).
 
 ### Stage 3 — Phase 6: Multi-Hoster, Durable Storage, UI & `POST /inbound/message`
-*First full multi-source user-testable milestone.*
+*Status: **Implemented (Phase 6)** — runnable today.*
 
-- **Real-world gaps to prove:**
-  - Upgraded `/settings` UI edits `PromptProfile` categories, `preferPromptProfile`, `alwaysUrgentConversations` / `ignoreConversations`, and per-target `categories` without dropping fields on **Save All Settings**; `POST /test/message` + UI chat form exercises non-email envelopes without `curl`.
-  - `POST /inbound/message` enforces `INGEST_TOKEN` (`401` `red`), accepts real payloads from Apple Shortcuts, Android Tasker, or n8n, handles malformed/oversized input safely, and suppresses retries via wired `DedupeStore`.
-  - Upstash Redis (Vercel) and SQL/D1 persist settings, dedupe TTLs, and cursors across serverless cold starts; Docker volume restart preserves state (plus optional local Ollama); Deno Deploy handles HTTP routes identically.
-  - Cloudflare Durable Object `alarm()` coalesces multi-request chat bursts accurately without KV eventual-consistency races, while KV-only email deploys keep working without a DO binding.
-- **Stage 3 sign-off:** One external automation delivers a real non-email message to phone push, `/settings` edits all Phase 5 fields losslessly, DO `alarm()` coalesces multi-request bursts, and container/cold-start restarts retain state.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 3.1 | **Lossless `/settings` UI for Phase 5/6 fields** | Edit `alwaysUrgentConversations`, `ignoreConversations`, `preferPromptProfile`, `promptProfile` categories, and per-target `categories`, save, reload, and export JSON. | All fields survive reload and **Save All Settings** never drops target `categories` (`green`). |
+| 3.2 | **`POST /inbound/message` auth, limits & dedupe** | Call `POST /inbound/message` without token (`401`), with oversized body (`413`), invalid JSON (`400`), valid shorthand/envelope payload, and exact replay with same `messageId`. | Auth/size/schema rejects fire cleanly (`red`); replay returns `_meta.deduplicated: true` with `0` extra LLM calls (`green`). |
+| 3.3 | **`POST /test/message` dry-run & full dispatch** | Run **Test Message Dry Run** and **Test Message Full Pipeline** using `chatOutage` / `groupNoise` / `eventAlert` presets. | Dry run sends `0` pushes (`red`); full pipeline dispatches formatted chat/event alert (`green`). |
+| 3.4 | **Multi-hoster storage & DO `alarm()` burst coalescing** | Run `createNodeSqliteStore` / `docker compose up`, Vercel + Upstash Redis, Deno Deploy, and `wrangler.do.jsonc` (`CONVERSATION_BUFFER_DO`). Send 2 chat messages within `debounceMs` and restart/trigger `alarm()`. | State, dedupe TTLs, and cursors survive restarts; DO `alarm()` coalesces burst into `1` triage call while KV-only `wrangler.jsonc` stays unaffected (`green`). |
+
+**Stage 3 sign-off:** Probes `3.1–3.4` pass `green`/`red` on target runtime(s) with lossless UI round-trip and restart persistence verified.
 
 ### Stage 4 — Phase 7: Direct Email & Chat Connectors (Telegram MTProto First)
 *First real-account end-to-end milestone.*

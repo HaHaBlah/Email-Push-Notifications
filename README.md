@@ -40,7 +40,8 @@ This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, create
 
 - **Zero-domain (`workers.dev` + HTTP webhook):** Deploy with `npm run quick-deploy` or `npm run deploy`, open `/settings?token=YOUR_ADMIN_TOKEN`, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
 - **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
-- **Self-hosted Node.js:** Call `startNodeServer({ port: 8787, dataFile: "./data/settings.json", env })` from `src/server.js` using `openai` (OpenAI, OpenRouter, Groq, Ollama), `anthropic`, or `gemini` (no Cloudflare bindings required).
+- **Self-hosted Node.js / Docker:** Run `npm start` or `docker compose up -d` (set `SQLITE_FILE` and `ENABLE_CONVERSATION_BUFFER=true` for persistent SQLite + chat burst buffering).
+- **Vercel / Deno Deploy / Cloudflare DO:** See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for `vercel.json` + Upstash Redis, `deno.js` + Deno KV, and optional `wrangler.do.jsonc` Durable Object buffering.
 
 See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for CLI flags, environment variables, channel setup gotchas, observability, and rollback steps.
 

@@ -66,10 +66,10 @@ See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port cont
 - [x] Add `DedupeStore` / `SyncCursorStore` interfaces and package export boundaries (`core`, `providers`, `notifiers`, `app`) ready for external consumers.
 
 ### Phase 6: Multi-Hoster Quick-Deploy, Storage Adapters & Generic Multi-Source Webhook
-- [ ] Add Upstash Redis (`createUpstashStore`) and SQL/D1 (`createSqlStore`) adapters implementing the `StateStore` interface, plus runtime `ConversationBuffer` adapters (in-memory/SQLite for Node/Docker; optional Cloudflare Durable Objects with `alarm()` for stateful chat buffering on Workers without breaking KV-only email deploys).
-- [ ] Add generic `POST /inbound/message` multi-source webhook route (`INGEST_TOKEN`) accepting normalized `MessageEnvelope` payloads for Apple Shortcuts, Android Tasker, n8n, Zapier, and external chat relays.
-- [ ] Extend the `/settings` UI harness to edit Phase 5 settings (`PromptProfile` categories, `preferPromptProfile`, `alwaysUrgentConversations` / `ignoreConversations`, and per-target `categories` filtering), wire `DedupeStore` on inbound routes, and add a protected `POST /test/message` route plus Test Pipeline chat/message form (first full multi-source user E2E milestone per [`docs/E2E_TESTING.md`](./E2E_TESTING.md)).
-- [ ] Add Vercel serverless adapter (`api/` or Web handler wrapper + `vercel.json` + Deploy to Vercel guide) and Deno Deploy / Docker packaging (`Dockerfile` + `docker-compose.yml`).
+- [x] Add Upstash Redis (`createUpstashStore`) and SQL/D1 (`createSqlStore`) adapters implementing the `StateStore` interface, plus runtime `ConversationBuffer` adapters (in-memory/SQLite for Node/Docker; optional Cloudflare Durable Objects with `alarm()` for stateful chat buffering on Workers without breaking KV-only email deploys).
+- [x] Add generic `POST /inbound/message` multi-source webhook route (`INGEST_TOKEN`) accepting normalized `MessageEnvelope` payloads for Apple Shortcuts, Android Tasker, n8n, Zapier, and external chat relays.
+- [x] Extend the `/settings` UI harness to edit Phase 5 settings (`PromptProfile` categories, `preferPromptProfile`, `alwaysUrgentConversations` / `ignoreConversations`, and per-target `categories` filtering), wire `DedupeStore` on inbound routes, and add a protected `POST /test/message` route plus Test Pipeline chat/message form (first full multi-source user E2E milestone per [`docs/E2E_TESTING.md`](./E2E_TESTING.md)).
+- [x] Add Vercel serverless adapter (`api/` or Web handler wrapper + `vercel.json` + Deploy to Vercel guide) and Deno Deploy / Docker packaging (`Dockerfile` + `docker-compose.yml`).
 
 ### Phase 7: Direct Email & Chat Connectors (First Personal Chat Platform: Telegram MTProto)
 - [ ] Define unified `MessageSource` connector interface and `SecretVault` abstraction for encrypted OAuth, MTProto session, and bot token storage/refresh.

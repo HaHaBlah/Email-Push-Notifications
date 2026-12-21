@@ -1,4 +1,5 @@
 import type { Env } from "./worker";
+export type { Env };
 
 export interface TenantContext {
   orgId: string;

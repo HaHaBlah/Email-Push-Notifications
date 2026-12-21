@@ -46,8 +46,16 @@ Open `https://<your-worker>.<subdomain>.workers.dev/settings?token=<ADMIN_TOKEN>
 1. Enable **Email Routing** on your Cloudflare domain and route an address or catch-all to the `outlook-email-pushover` Worker (`email()` handler in [`src/worker.js`](../src/worker.js)).
 2. Deploy (`npm run quick-deploy` or `npm run deploy`) and configure rules/targets in `/settings?token=<ADMIN_TOKEN>`.
 
-### Option E: Self-Hosted Node.js
-[`src/server.js`](../src/server.js) runs the full router and triage pipeline without Cloudflare bindings:
+### Option E: Self-Hosted Node.js & Docker
+[`src/server.js`](../src/server.js) and [`scripts/start-server.js`](../scripts/start-server.js) run the full router and triage pipeline without Cloudflare bindings:
+
+```bash
+npm start
+# Or via Docker Compose (add --profile ollama to include a local Ollama sidecar):
+docker compose up -d
+```
+
+For programmatic embedding:
 
 ```js
 import { startNodeServer } from "./src/server.js";
@@ -61,6 +69,21 @@ await startNodeServer({
     OPENAI_API_KEY: process.env.OPENAI_API_KEY
   }
 });
+```
+
+Set `SQLITE_FILE=/data/triage.sqlite` to persist via Node's `node:sqlite` (`createNodeSqliteStore`) and `ENABLE_CONVERSATION_BUFFER=true` to enable persistent chat burst coalescing (`createPersistentConversationBuffer`).
+
+### Option F: Vercel (with Upstash Redis)
+Deploy via [`vercel.json`](../vercel.json) and [`api/index.js`](../api/index.js) (`src/runtimes/vercel.js`). Provision an Upstash Redis database and set `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `ADMIN_TOKEN`, `INGEST_TOKEN`, and your LLM provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY`).
+
+### Option G: Deno Deploy
+Deploy [`deno.js`](../deno.js) with [`deno.json`](../deno.json) (`src/runtimes/deno.js`). State automatically persists in Deno KV when available (`createDenoKvStore`).
+
+### Option H: Cloudflare Workers with Optional Durable Object Chat Buffering
+Keep [`wrangler.jsonc`](../wrangler.jsonc) for KV-only email deploys. To enable stateful multi-request chat burst coalescing with Durable Object `alarm()`, deploy using [`wrangler.do.jsonc`](../wrangler.do.jsonc):
+
+```bash
+npx wrangler deploy --config wrangler.do.jsonc
 ```
 
 > **Provider note:** The `cloudflare` provider requires the Workers `AI` binding, and on a fresh store (`getSettings()` in [`src/core/settings.js`](../src/core/settings.js)) `aiProvider` defaults to `"cloudflare"` without reading `env.AI_PROVIDER`. For self-hosted Node.js, open `/settings` (or seed `dataFile` / `POST /settings`) to set `aiProvider` to `"openai"` (including OpenRouter, Groq, or local Ollama), `"anthropic"`, or `"gemini"`.
@@ -88,7 +111,7 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 | Variable | Purpose | Default |
 |----------|---------|---------|
 | `ADMIN_TOKEN` | Protects `/settings*` and `/test/*` | Auto-generated UUID in KV/store |
-| `INGEST_TOKEN` | Protects `POST /inbound/email` | Auto-generated UUID in KV/store |
+| `INGEST_TOKEN` | Protects `POST /inbound/email` and `POST /inbound/message` | Auto-generated UUID in KV/store |
 | `AI_PROVIDER` | Fallback provider when saved `settings.aiProvider` is empty (cold start defaults to `cloudflare`) | `cloudflare` |
 | `AI_MODELS` | Comma-separated model fallback order | `cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct` |
 | `AI_GATEWAY_ID` | Optional Cloudflare AI Gateway ID | `email-triage` |
@@ -98,6 +121,17 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 | `GEMINI_API_KEY` | API key for Google Gemini | — |
 | `PUSHOVER_APP_TOKEN` | Legacy Pushover app token fallback when no targets are saved | — |
 | `PUSHOVER_USER_KEY` | Legacy Pushover user key fallback when no targets are saved | — |
+| `UPSTASH_REDIS_REST_URL` | Optional Upstash Redis REST URL for `createUpstashStore()` | — |
+| `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash Redis REST Bearer token | — |
+| `UPSTASH_REDIS_PREFIX` | Optional key prefix for `createUpstashStore()` | `""` |
+| `SETTINGS_DB` | Optional SQL/D1 binding consumed by `createSqlStore()` | — |
+| `MAX_INBOUND_BYTES` | Maximum accepted byte size for `POST /inbound/message` | `524288` |
+| `SQLITE_FILE` | Path to SQLite database for `scripts/start-server.js` (`createNodeSqliteStore`) | — |
+| `DATA_FILE` | Path to JSON file store for `scripts/start-server.js` (`createFileStore`) | — |
+| `ENABLE_CONVERSATION_BUFFER` | Enable persistent chat burst buffering in `scripts/start-server.js` (`true` / `1`) | `false` |
+| `BUFFER_DEBOUNCE_MS` | Idle debounce window for persistent chat buffer | `10000` |
+| `BUFFER_MAX_WAIT_MS` | Maximum wait before forcing a chat burst flush | `45000` |
+| `BUFFER_ALERT_COOLDOWN_MS` | Alert cooldown window per conversation | `0` |
 
 **Precedence:** On a fresh/empty store, `getSettings()` (`src/core/settings.js`) uses `DEFAULT_SETTINGS` (`aiProvider: "cloudflare"`) while reading `env.AI_MODELS` and `env.AI_GATEWAY_ID`. Once settings are saved via `/settings`, saved values override env defaults (`env.AI_PROVIDER` only applies when `stored.aiProvider` is empty). Conversely, `env.ADMIN_TOKEN` and `env.INGEST_TOKEN` always override store-persisted tokens (`getOrInitToken()` in [`src/core/config.js`](../src/core/config.js)), so rotate env-pinned tokens via `npx wrangler secret put`.
 
@@ -115,7 +149,7 @@ Configure pre-rules, quiet hours, and targets directly in `/settings` (field sch
 
 - **Cloudflare Observability:** [`wrangler.jsonc`](../wrangler.jsonc) enables `"observability": { "enabled": true }` for Worker traces and logs.
 - **Live tailing:** Run `npm run tail` (`wrangler tail`) for real-time errors and `console.log` events.
-- **Failure alerts:** With `notifyOnError !== false`, unhandled errors in `email()` or `POST /inbound/email` trigger `notifyFailure()` (`Email Triage Failed`).
+- **Failure alerts:** With `notifyOnError !== false`, unhandled errors in `email()`, `POST /inbound/email`, or `POST /inbound/message` trigger `notifyFailure()` (`Email Triage Failed`).
 - **Triage telemetry:** `TriageResult._meta` reports `model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, and `dispatch`.
 
 ---

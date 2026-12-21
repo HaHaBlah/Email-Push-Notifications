@@ -1,5 +1,6 @@
 import { parseEmail } from "../core/parse-email.js";
-import { runTriage } from "../core/triage.js";
+import { runTriage, triageEnvelope } from "../core/triage.js";
+import { normalizeInboundMessagePayload } from "../core/inbound-message.js";
 import { dispatchNotifications, getNotificationTargets, getSettings } from "../core/settings.js";
 import { sendTestToTarget, fetchTelegramChats } from "../notifiers/index.js";
 import { verifyToken, jsonResponse } from "./auth.js";
@@ -39,7 +40,35 @@ export async function handleTestRoute(request, env) {
         settings,
         to: parsed.to,
         date: parsed.date,
+        messageId: parsed.messageId,
         dispatchNotifications
+      });
+      return jsonResponse(result);
+    } catch (err) {
+      return jsonResponse({ status: "error", error: err.message }, 502);
+    }
+  }
+
+  if (url.pathname === "/test/message" && request.method === "POST") {
+    const settings = await getSettings(env);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ status: "error", error: "Invalid JSON payload" }, 400);
+    }
+    const dryRun = body?.dryRun !== false;
+    let envelope;
+    try {
+      envelope = normalizeInboundMessagePayload(body, { maxBodyLength: settings.maxBodyLength });
+    } catch (err) {
+      return jsonResponse({ status: "error", error: err.message }, err.statusCode || 400);
+    }
+    try {
+      const result = await triageEnvelope(envelope, env, {
+        dryRun,
+        settings,
+        dispatchNotifications: dryRun ? undefined : dispatchNotifications
       });
       return jsonResponse(result);
     } catch (err) {

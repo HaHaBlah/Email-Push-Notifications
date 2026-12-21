@@ -1,3 +1,6 @@
+import { createUpstashStore } from "./stores/upstash.js";
+import { createSqlStore } from "./stores/sql.js";
+
 function resolveKvPutOptions(options) {
   const ttl = Number(options?.expirationTtl);
   if (Number.isFinite(ttl) && ttl > 0) {
@@ -90,9 +93,19 @@ export function createMemoryStore(initial = {}) {
   };
 }
 
+export { createUpstashStore, createSqlStore };
+
 export function resolveStore(env) {
   if (!env) return null;
   if (env.SETTINGS_STORE) return env.SETTINGS_STORE;
   if (env.SETTINGS_KV) return createKvStore(env.SETTINGS_KV);
+  if (env.SETTINGS_DB) return createSqlStore(env.SETTINGS_DB);
+  if (env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) {
+    return createUpstashStore({
+      url: env.UPSTASH_REDIS_REST_URL,
+      token: env.UPSTASH_REDIS_REST_TOKEN,
+      prefix: env.UPSTASH_REDIS_PREFIX || ""
+    });
+  }
   return null;
 }

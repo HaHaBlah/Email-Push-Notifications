@@ -34,6 +34,10 @@ export const settingsTargetScript = `
     if (accountTypes.length > 0 && accountTypes.length < 4) {
       data.accountTypes = accountTypes;
     }
+    const categories = card.querySelector('.targetCategories').value.split(',').map((s) => s.trim()).filter(Boolean);
+    if (categories.length > 0) {
+      data.categories = categories;
+    }
     return data;
   };
 
@@ -80,11 +84,12 @@ export const settingsTargetScript = `
     card.dataset.id = target.id || ('target-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
     const type = target.type || (notifierSchemas[0]?.type || 'ntfy');
 
-    card.innerHTML = '<div class="notification-target-header"><strong class="targetTitle"></strong><div><button type="button" class="secondary moveUp">Up</button><button type="button" class="secondary moveDown">Down</button><button type="button" class="testTarget">Test</button><button type="button" class="danger removeTarget">Remove</button></div></div><div class="row"><div><label>Label</label><input type="text" class="targetName" placeholder="e.g. Work Phone"></div><div><label>Channel</label><select class="targetType"></select></div></div><label class="inline-check"><input type="checkbox" class="targetEnabled"> Enabled</label><div class="targetFields"></div><label>Filter by Account Type (leave all checked for all):</label><div class="chip-group"></div>';
+    card.innerHTML = '<div class="notification-target-header"><strong class="targetTitle"></strong><div><button type="button" class="secondary moveUp">Up</button><button type="button" class="secondary moveDown">Down</button><button type="button" class="testTarget">Test</button><button type="button" class="danger removeTarget">Remove</button></div></div><div class="row"><div><label>Label</label><input type="text" class="targetName" placeholder="e.g. Work Phone"></div><div><label>Channel</label><select class="targetType"></select></div></div><label class="inline-check"><input type="checkbox" class="targetEnabled"> Enabled</label><div class="targetFields"></div><label>Filter by Account Type (leave all checked for all):</label><div class="chip-group"></div><label>Filter by Category IDs (comma-separated, optional):</label><input type="text" class="targetCategories" placeholder="critical_security, work_blocker">';
 
     card.querySelector('.targetTitle').textContent = target.name || ('Target (' + type + ')');
     card.querySelector('.targetName').value = target.name || '';
     card.querySelector('.targetEnabled').checked = target.enabled !== false;
+    card.querySelector('.targetCategories').value = Array.isArray(target.categories) ? target.categories.join(', ') : '';
 
     const select = card.querySelector('.targetType');
     notifierSchemas.forEach((s) => {
