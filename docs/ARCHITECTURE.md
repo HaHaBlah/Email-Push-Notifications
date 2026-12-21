@@ -1,6 +1,6 @@
 # Technical Architecture
 
-Covers the **currently implemented v1 + Phase 5 + Phase 6 codebase** verified against `src/`. For planned Phases 7–8 (`MessageSource` connectors, Telegram MTProto, `SecretVault`, local decision cascades, mobile/SaaS ports), read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
+Covers the **currently implemented v1 + Phases 5–7 codebase** verified against `src/`. For planned Phase 8 (local decision cascades, mobile channels/bridge, and multi-tenant org policy / `AuthProvider` ports), read [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md). For review invariants and CI gates, read [`REVIEW.md`](../REVIEW.md).
 
 `outlook-email-pushover` is an AI email triage service built around a **portable core** (`src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, `src/app.js`). It runs on **Cloudflare Workers** (`src/worker.js`) and standalone **Node.js** (`src/server.js`) with identical routing and triage behavior.
 
@@ -34,7 +34,7 @@ flowchart TD
 
 | Path | Responsibility |
 |------|----------------|
-| `src/index.js` | Package root export boundary re-exporting `core`, `providers`, `notifiers`, and `handleRequest` |
+| `src/index.js` | Package root export boundary re-exporting `core`, `providers`, `notifiers`, `connectors`, and `handleRequest` |
 | `src/worker.js` | Cloudflare Worker entry point (`fetch`, `email`) and legacy Pushover/helper exports |
 | `src/app.js` | Shared Web `Request` / `Response` router (`handleRequest`) used by Workers and Node.js |
 | `src/server.js` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore` with `delete`) |
@@ -43,10 +43,13 @@ flowchart TD
 | `src/core/context.js` | `DEFAULT_TENANT_CONTEXT`, `resolveTenantContext`, `isDefaultTenant`, `tenantScopeKey`, `normalizeHooks`, `runLifecycleHook` |
 | `src/core/envelope.js` | Canonical `MessageEnvelope` / `EnvelopeBatch` (`VALID_SOURCE_KINDS`, `VALID_CONVERSATION_TYPES`, `parseSenderIdentity`, `formatEnvelopeSender`, `isEnvelopeBatch`, `isMessageEnvelope`, `normalizeEnvelope`, `emailToEnvelope`) |
 | `src/core/store.js` | Store abstraction (`createKvStore`, `createMemoryStore`, `createUpstashStore`, `createSqlStore`, `resolveStore`) with optional `expirationTtl` and `delete(key)` |
+| `src/core/secret-vault.js` | Encrypted Web Crypto AES-256-GCM `SecretVault` (`createMemorySecretVault`, `createEncryptedSecretVault`, `resolveSecretVault`, `sanitizeSettingsForExport`) |
 | `src/core/stores/upstash.js` | Upstash Redis REST `StateStore` adapter (`createUpstashStore`) |
 | `src/core/stores/sql.js` | Portable SQL/D1/SQLite/Postgres `StateStore` adapter (`createSqlStore`) |
 | `src/core/stores/persistent-buffer.js` | `StateStore`-backed `ConversationBuffer` adapter (`createPersistentConversationBuffer`) |
 | `src/core/inbound-message.js` | Multi-source webhook normalizer (`normalizeInboundMessagePayload`) for `POST /inbound/message` and `POST /test/message` |
+| `src/connectors/` | `CONNECTOR_CATALOG`, `base.js` (`createConnectorRunner`, `createWebhookRelay`, `createConnectorHealth`), `oauth.js`, `crypto-utils.js`, email (`ms-graph`, `gmail`, `jmap`, `imap`), chat (`telegram-mtproto`, `slack`, `discord`, `whatsapp`, `teams`, `telegram-bot`, `matrix`), and events (`ops-webhook`) |
+| `src/runtimes/node-imap-transport.js` | Node `node:net`/`node:tls` socket transport for IMAP/IDLE (`createNodeImapTransport`) |
 | `src/runtimes/sqlite-store.js` | Node `node:sqlite` wrapper (`createNodeSqliteStore`) |
 | `src/runtimes/cloudflare-do-buffer.js` | Optional Cloudflare Durable Object buffer (`ConversationBufferDO`, `createDurableObjectBufferClass`, `createDurableObjectBufferClient`) |
 | `src/runtimes/vercel.js` | Vercel Web handler adapter (`createVercelHandler`, `handleVercelRequest`) |
@@ -65,7 +68,7 @@ flowchart TD
 | `src/ui/` | Minimal **single-page harness** (`settingsHtml.js`, `styles.js`, `targetScript.js`, `profileScript.js`, `clientScript.js`) |
 | `src/*.d.ts`, `src/**/*.d.ts` | TypeScript declarations checked via `tsc --noEmit` (`checkJs: true`) |
 | `scripts/deploy-cloudflare.js` | Zero-GitHub Cloudflare deploy CLI (Wrangler OAuth, deploy, `stdin` secret setup) |
-| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `triage-pipeline`, `envelope`, `conversation-buffer`, `prompt-profile`, `sync-stores`, `stores`, `inbound-message`, `runtimes`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
+| `test/` | **Offline** `node --test` suites split by domain (`parse-email`, `rules`, `settings`, `triage`, `triage-pipeline`, `envelope`, `conversation-buffer`, `prompt-profile`, `sync-stores`, `stores`, `inbound-message`, `runtimes`, `secret-vault`, `telegram-mtproto`, `email-connectors`, `chat-event-connectors`, `providers`, `notifiers`, `notifiers-full`, `notification-format`, `routes`, `deploy-script`, `worker`) |
 
 ---
 
@@ -109,7 +112,7 @@ flowchart TD
   3. `triageEnvelope()` iterates models sequentially, validating `getTriageSchema(settings.summarize !== false, { categorized })` and `VALID_ACCOUNT_TYPES` (`PERSONAL`, `WORK`, `AUTOMATED`, `OTHER`), applying `PromptProfile` category policies (`notify: "always" | "never"`, `quietHoursOverride`, `targetFilter`), and throwing an aggregated error only if all models fail.
   4. When `settings.summarize === false` or a model (such as `@cf/cloudflare/clef`) returns an empty `summary`, `_meta.summarized` becomes `false` and `formatNotificationPayload()` passes the full bounded body (or chronological chat transcript).
   5. `TriageResult` includes `priority`, `category_id`, and `confidence`, and `_meta` records `model`, `provider`, `source`, `matchedRule`, `suppressedByQuietHours`, `suppressedByCooldown`, `deduplicated`, `quietHoursOverride`, `categoryId`, `priority`, `dispatched`, `summarized`, `fallbackAttempts`, `durationMs`, `tenant`, and `dispatch`.
-- **Package export boundaries (`package.json`):** Exposes `.` (`./src/index.js`), `./core`, `./providers`, `./notifiers`, `./app`, `./server`, `./worker`, `./stores`, `./runtimes/vercel`, `./runtimes/deno`, and `./runtimes/cloudflare-do`.
+- **Package export boundaries (`package.json`):** Exposes `.` (`./src/index.js`), `./core`, `./providers`, `./notifiers`, `./connectors`, `./app`, `./server`, `./worker`, `./stores`, `./runtimes/vercel`, `./runtimes/deno`, and `./runtimes/cloudflare-do`.
 
 ---
 

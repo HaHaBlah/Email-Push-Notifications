@@ -23,8 +23,9 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
 ## Invariants
 - **Auth & secret boundaries:**
   - Every `/settings*` and `/test/*` route calls `verifyToken(request, env, "ADMIN_TOKEN", "X-Admin-Token")`.
-  - `/inbound/email` calls `verifyToken(request, env, "INGEST_TOKEN", "X-Ingest-Token")`.
-  - Secrets (`ADMIN_TOKEN`, `INGEST_TOKEN`, `aiApiKey`, provider keys, notifier tokens/webhooks) stay gated behind auth and absent from unauthenticated responses, error details, logs, and committed files.
+  - `/inbound/email` and `/inbound/message` call `verifyToken(request, env, "INGEST_TOKEN", "X-Ingest-Token")`.
+  - Secrets (`ADMIN_TOKEN`, `INGEST_TOKEN`, `aiApiKey`, provider keys, notifier tokens/webhooks, `SecretVault` entries, OAuth refresh tokens, Telegram MTProto sessions) stay gated behind auth and absent from unauthenticated responses, error details, logs, and committed files. `SecretVault` entries are encrypted at rest and recursively stripped by `sanitizeSettingsForExport()` (alongside `POST /settings` and `/settings/import` writes), while `/settings` backup fields (`aiApiKey`, `notificationTargets`) remain gated behind `ADMIN_TOKEN`.
+  - Webhook connectors (`slack`, `whatsapp_cloud`, `telegram_bot`, `ms_graph`, `teams`, `matrix` appservice) fail closed with `401` when secrets are missing/invalid (unless `allowUnsigned: true`), and `telegram_mtproto` / `imap` remain strictly read-only.
 - **Portable core:** `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` use standard Web/JS APIs only so `src/server.js` (Node.js) and `src/worker.js` (Workers) behave identically.
 - **Pipeline invariants:**
   - `evaluatePreRules()` precedence stays strictly `neverUrgentSenders` > `ignoreConversations` > `ignoreKeywords` > `alwaysUrgentSenders` > `alwaysUrgentConversations` > `urgentKeywords`.

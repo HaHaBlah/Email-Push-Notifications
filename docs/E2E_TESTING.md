@@ -55,7 +55,7 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 
 ### Current Surface Boundaries
 - **Deployed HTTP/JSON (`POST /settings`, `/test/ai`, `/test/inbound`, `POST /test/message`, `POST /inbound/email`, `POST /inbound/message`):** Supports `promptProfile`, `preferPromptProfile`, `rules.alwaysUrgentConversations`, `rules.ignoreConversations`, and target `categories`, and forwards `parsed.messageId` into `runTriage()` with `DedupeStore` wired on inbound routes.
-- **Headless core only (no direct connector route until Phase 7):** Lifecycle hooks, `SyncCursorStore`, and direct OAuth/MTProto connectors.
+- **Library modules implemented (Phase 7):** `SecretVault`, `SyncCursorStore`, and direct OAuth/MTProto/webhook connectors are available via `outlook-email-pushover/connectors` and `outlook-email-pushover/core` (mount behind `INGEST_TOKEN` or your host route).
 - **Verified notes:**
   - `/settings` now edits `promptProfile`, `preferPromptProfile`, `alwaysUrgentConversations`, `ignoreConversations`, and target `categories` losslessly on **Save All Settings** (Phase 6).
   - Before PR merge, Deploy button and `npx` point at `main`; run `npm run quick-deploy -- --name email-triage-canary` from the branch checkout to test unreleased commits.
@@ -91,14 +91,16 @@ Promote each contract below into executable probes (matching `src/` routes, UI l
 **Stage 3 sign-off:** Probes `3.1–3.4` pass `green`/`red` on target runtime(s) with lossless UI round-trip and restart persistence verified.
 
 ### Stage 4 — Phase 7: Direct Email & Chat Connectors (Telegram MTProto First)
-*First real-account end-to-end milestone.*
+*Status: **Implemented (Phase 7)** — runnable via `outlook-email-pushover/connectors` and Node/Docker.*
 
-- **Real-world gaps to prove:**
-  - **Telegram Personal Account (MTProto):** Real `api_id`/`api_hash` + phone/2FA login; encrypted session persists in `SecretVault` across restart with zero re-login; **read-only guarantee** (no outgoing messages or unintended read receipts); live DM, `@mention`, reply-to-me, unmentioned group chatter (dropped before LLM), muted chat, burst coalescing, and FloodWait/reconnect recovery.
-  - **Direct email connectors:** OAuth consent + silent token refresh after expiry; MS Graph subscription renewal + `/delta` cursor catch-up; Gmail Testing-mode (`<=100` users) `history.list` / Pub/Sub sync; JMAP push; IMAP IDLE reconnect after timeout.
-  - **Follow-on chat/event connectors:** Slack Events signing-secret rejection (`401` `red`); Discord Bot Gateway reconnect + `MessageContent` intent; Matrix bridge (`mautrix-whatsapp`) → `POST /inbound/message`; ops webhook immediate bypass.
-  - **Secret boundary probe:** `GET /settings` and `GET /settings/export` omit MTProto sessions, OAuth refresh tokens, and `SecretVault` entries (`red` if any leak).
-- **Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
+| # | Probe | Action | Completion Criterion (`green` / `red`) |
+|---|-------|--------|----------------------------------------|
+| 4.1 | **Telegram Personal Account (MTProto)** | Authorize via `authorizeTelegramSession()` with `api_id`/`api_hash` into `createEncryptedSecretVault()`, start `createTelegramMtprotoConnector()` with `ConversationBuffer` / `createWebhookRelay()`, restart, and send DM, `@mention`, reply, unmentioned group chatter, and muted chat message. | Reconnects without re-login; write/read-receipt methods throw `read-only` (`red`); unmentioned/muted chatter drops pre-LLM (`red`); DM/mention/reply trigger alerts with `pts` cursor persisted and FloodWait backoff verified (`green`). |
+| 4.2 | **Direct email connectors** | Run `createMsGraphConnector`, `createGmailConnector`, `createJmapConnector`, and `createImapConnector` (+ `createNodeImapTransport`) with `createOAuthTokenManager` and expired access token. | OAuth refreshes silently into `SecretVault`; MS Graph `validationToken` / `clientState`, Gmail Pub/Sub push, JMAP `StateChange`, and IMAP `EXAMINE` / `UID` cursors resume across restarts (`green`). |
+| 4.3 | **Follow-on chat & event connectors** | Send invalid and valid webhooks to `slack`, `whatsapp_cloud`, `telegram_bot`, `teams`, `matrix` appservice, plus unsigned `ops_webhook` behind `INGEST_TOKEN`, and Discord Bot Gateway `HELLO`/`IDENTIFY`/`MESSAGE_CREATE`. | Invalid or missing HMAC/secret/token returns `401` (`red`, unless `allowUnsigned: true`); valid events normalize cleanly and ops events set `batchMode: "immediate"` (`green`). |
+| 4.4 | **Secret boundary probe** | Inspect `GET /settings` (JSON) and `GET /settings/export` after seeding vault entries or forbidden keys (`mtprotoSession`, `secretVault`). | `sanitizeSettingsForExport()` omits all vault/session keys (`red` if any leak). |
+
+**Stage 4 sign-off:** Telegram MTProto runs `>= 1h` through a forced restart on **canary** DMs/groups with zero duplicate alerts and zero leaked secrets; each implemented connector completes one live ingest + restart-resume cycle.
 
 ### Stage 5 — Phase 8: Local Decision Cascade, Mobile SDK Bridge & Multi-Tenant Readiness
 

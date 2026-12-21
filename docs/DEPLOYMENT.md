@@ -129,6 +129,7 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 | `SQLITE_FILE` | Path to SQLite database for `scripts/start-server.js` (`createNodeSqliteStore`) | — |
 | `DATA_FILE` | Path to JSON file store for `scripts/start-server.js` (`createFileStore`) | — |
 | `ENABLE_CONVERSATION_BUFFER` | Enable persistent chat burst buffering in `scripts/start-server.js` (`true` / `1`) | `false` |
+| `SECRET_VAULT_KEY` | Master passphrase for `createEncryptedSecretVault()` (AES-256-GCM) | — |
 | `BUFFER_DEBOUNCE_MS` | Idle debounce window for persistent chat buffer | `10000` |
 | `BUFFER_MAX_WAIT_MS` | Maximum wait before forcing a chat burst flush | `45000` |
 | `BUFFER_ALERT_COOLDOWN_MS` | Alert cooldown window per conversation | `0` |

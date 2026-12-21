@@ -1,5 +1,6 @@
 import { getOrInitToken, rotateToken } from "../core/config.js";
 import { getSettings, saveSettings, resetSettings } from "../core/settings.js";
+import { sanitizeSettingsForExport } from "../core/secret-vault.js";
 import { settingsHtml } from "../ui/settingsHtml.js";
 import { verifyToken, jsonResponse } from "./auth.js";
 
@@ -16,15 +17,15 @@ export async function handleSettingsRoute(request, env) {
     }
 
     if (request.method === "GET") {
-      const settings = await getSettings(env);
+      const settings = sanitizeSettingsForExport(await getSettings(env));
       const ingestToken = await getOrInitToken(env, "INGEST_TOKEN");
       return jsonResponse({ ...settings, _meta: { ingestToken } });
     }
 
     if (request.method === "POST") {
-      const body = await request.json();
+      const body = sanitizeSettingsForExport(await request.json());
       const saved = await saveSettings(env, body);
-      return jsonResponse({ success: true, settings: saved });
+      return jsonResponse({ success: true, settings: sanitizeSettingsForExport(saved) });
     }
 
     return new Response("Method not allowed", { status: 405 });
@@ -33,11 +34,11 @@ export async function handleSettingsRoute(request, env) {
   if (url.pathname === "/settings/reset" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
     const settings = await resetSettings(env, { keepTargets: Boolean(body.keepTargets) });
-    return jsonResponse({ success: true, settings });
+    return jsonResponse({ success: true, settings: sanitizeSettingsForExport(settings) });
   }
 
   if (url.pathname === "/settings/export" && request.method === "GET") {
-    const settings = await getSettings(env);
+    const settings = sanitizeSettingsForExport(await getSettings(env));
     return new Response(JSON.stringify(settings, null, 2), {
       headers: {
         "Content-Type": "application/json",
@@ -47,9 +48,9 @@ export async function handleSettingsRoute(request, env) {
   }
 
   if (url.pathname === "/settings/import" && request.method === "POST") {
-    const body = await request.json();
+    const body = sanitizeSettingsForExport(await request.json());
     const saved = await saveSettings(env, body);
-    return jsonResponse({ success: true, settings: saved });
+    return jsonResponse({ success: true, settings: sanitizeSettingsForExport(saved) });
   }
 
   if (url.pathname === "/settings/rotate-token" && request.method === "POST") {

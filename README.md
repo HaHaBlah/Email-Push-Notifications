@@ -42,6 +42,7 @@ This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, create
 - **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
 - **Self-hosted Node.js / Docker:** Run `npm start` or `docker compose up -d` (set `SQLITE_FILE` and `ENABLE_CONVERSATION_BUFFER=true` for persistent SQLite + chat burst buffering).
 - **Vercel / Deno Deploy / Cloudflare DO:** See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for `vercel.json` + Upstash Redis, `deno.js` + Deno KV, and optional `wrangler.do.jsonc` Durable Object buffering.
+- **Direct connectors & `SecretVault`:** Import `outlook-email-pushover/connectors` for read-only **Telegram MTProto** personal chat (optional `telegram` package on Node/Docker), MS Graph, Gmail API, JMAP, IMAP/IDLE, Slack Events, Discord Bot/relay, WhatsApp Cloud/bridge, Teams, Telegram Bot, Matrix, and ops webhooks. Note that opt-in personal Discord user-token relays carry user-side ToS/ban risk.
 
 See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for CLI flags, environment variables, channel setup gotchas, observability, and rollback steps.
 
