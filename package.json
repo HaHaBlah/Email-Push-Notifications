@@ -4,6 +4,15 @@
   "private": true,
   "description": "AI email triage for Cloudflare Email Routing — pushes only urgent mail to Pushover.",
   "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./core": "./src/core/index.js",
+    "./providers": "./src/providers/index.js",
+    "./notifiers": "./src/notifiers/index.js",
+    "./app": "./src/app.js",
+    "./server": "./src/server.js",
+    "./worker": "./src/worker.js"
+  },
   "bin": {
     "outlook-email-pushover": "./scripts/deploy-cloudflare.js"
   },

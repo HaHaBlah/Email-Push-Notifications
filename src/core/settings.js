@@ -1,9 +1,12 @@
 import { resolveStore } from "./store.js";
 import { normalizeRuleList } from "./rules.js";
+import { isDefaultTenant, tenantScopeKey } from "./context.js";
 
 export const DEFAULT_RULES = {
   alwaysUrgentSenders: [],
   neverUrgentSenders: [],
+  alwaysUrgentConversations: [],
+  ignoreConversations: [],
   urgentKeywords: [],
   ignoreKeywords: [],
   quietHours: {
@@ -57,15 +60,22 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
   includeAccountType: true,
   defaultPriority: 1,
   defaultSound: "siren",
+  promptProfile: null,
   rules: DEFAULT_RULES,
   notificationTargets: []
 };
+
+function settingsStorageKey(tenant) {
+  return !tenant || isDefaultTenant(tenant) ? "settings" : tenantScopeKey(tenant, "settings");
+}
 
 function mergeRules(storedRules = {}) {
   const quiet = storedRules?.quietHours || {};
   return {
     alwaysUrgentSenders: normalizeRuleList(storedRules?.alwaysUrgentSenders),
     neverUrgentSenders: normalizeRuleList(storedRules?.neverUrgentSenders),
+    alwaysUrgentConversations: normalizeRuleList(storedRules?.alwaysUrgentConversations),
+    ignoreConversations: normalizeRuleList(storedRules?.ignoreConversations),
     urgentKeywords: normalizeRuleList(storedRules?.urgentKeywords),
     ignoreKeywords: normalizeRuleList(storedRules?.ignoreKeywords),
     quietHours: {
@@ -78,7 +88,7 @@ function mergeRules(storedRules = {}) {
   };
 }
 
-export async function getSettings(env) {
+export async function getSettings(env, tenant) {
   const store = resolveStore(env);
   const envModels = typeof env?.AI_MODELS === "string" && env.AI_MODELS.trim() ? env.AI_MODELS.trim() : null;
   const envGateway = typeof env?.AI_GATEWAY_ID === "string" && env.AI_GATEWAY_ID.trim() ? env.AI_GATEWAY_ID.trim() : null;
@@ -92,7 +102,7 @@ export async function getSettings(env) {
     };
   }
 
-  const stored = await store.getJson("settings");
+  const stored = await store.getJson(settingsStorageKey(tenant));
   if (!stored) {
     return {
       ...DEFAULT_SETTINGS,
@@ -115,16 +125,17 @@ export async function getSettings(env) {
     summarize: stored.summarize !== false,
     includeReason: stored.includeReason !== false,
     includeAccountType: stored.includeAccountType !== false,
+    promptProfile: stored.promptProfile && typeof stored.promptProfile === "object" ? stored.promptProfile : null,
     rules: mergeRules(stored.rules),
     notificationTargets: Array.isArray(stored.notificationTargets) ? stored.notificationTargets : []
   };
 }
 
-export async function saveSettings(env, incoming) {
+export async function saveSettings(env, incoming, tenant) {
   const store = resolveStore(env);
   if (!store) throw new Error("SETTINGS_KV binding not configured");
 
-  const existing = await getSettings(env);
+  const existing = await getSettings(env, tenant);
   const merged = {
     ...existing,
     ...incoming,
@@ -134,25 +145,27 @@ export async function saveSettings(env, incoming) {
       : existing.notificationTargets
   };
 
-  await store.putJson("settings", merged);
+  await store.putJson(settingsStorageKey(tenant), merged);
   return merged;
 }
 
-export async function resetSettings(env, { keepTargets = false } = {}) {
+export async function resetSettings(env, options = {}) {
+  const { keepTargets = false, tenant } = options;
   const store = resolveStore(env);
   if (!store) throw new Error("SETTINGS_KV binding not configured");
-  const existing = await getSettings(env);
+  const existing = await getSettings(env, tenant);
   const next = {
     ...DEFAULT_SETTINGS,
+    promptProfile: null,
     rules: mergeRules(),
     notificationTargets: keepTargets ? existing.notificationTargets : []
   };
-  await store.putJson("settings", next);
+  await store.putJson(settingsStorageKey(tenant), next);
   return next;
 }
 
-export async function getNotificationTargets(env) {
-  const settings = await getSettings(env);
+export async function getNotificationTargets(env, tenant) {
+  const settings = await getSettings(env, tenant);
   if (settings.notificationTargets.length > 0) {
     return settings.notificationTargets;
   }
@@ -165,13 +178,18 @@ export async function getNotificationTargets(env) {
 function shouldSendToTarget(target, payload) {
   if (target.enabled === false) return false;
   if (Array.isArray(target.accountTypes) && target.accountTypes.length > 0 && payload?.accountType) {
-    return target.accountTypes.includes(payload.accountType);
+    if (!target.accountTypes.includes(payload.accountType)) return false;
+  }
+  if (Array.isArray(target.categories) && target.categories.length > 0 && payload?.categoryId) {
+    if (!target.categories.includes(payload.categoryId)) return false;
   }
   return true;
 }
 
-export async function dispatchNotifications(env, payload) {
-  const targets = await getNotificationTargets(env);
+export async function dispatchNotifications(env, payload, options = {}) {
+  const targets = Array.isArray(options.targets)
+    ? options.targets
+    : await getNotificationTargets(env, options.tenant);
   if (!targets || targets.length === 0) {
     console.log("No notification targets configured");
     return { total: 0, sent: 0, failed: 0, skipped: 0, results: [] };

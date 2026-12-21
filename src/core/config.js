@@ -45,7 +45,49 @@ export const TRIAGE_SCHEMA_NO_SUMMARY = {
   additionalProperties: false
 };
 
-export function getTriageSchema(summarize = true) {
+const CATEGORIZED_PROPERTIES = {
+  priority: {
+    type: "integer",
+    minimum: 0,
+    maximum: 3,
+    description: "Numeric urgency tier (0 ignore, 1 low, 2 normal/work, 3 critical)."
+  },
+  category_id: {
+    type: "string",
+    description: "Matched category id from the triage profile."
+  },
+  confidence: {
+    type: "number",
+    minimum: 0,
+    maximum: 1,
+    description: "Model confidence score between 0 and 1."
+  }
+};
+
+export const TRIAGE_SCHEMA_CATEGORIZED = {
+  type: "object",
+  properties: {
+    ...TRIAGE_SCHEMA.properties,
+    ...CATEGORIZED_PROPERTIES
+  },
+  required: ["is_urgent", "account_type", "reason", "summary"],
+  additionalProperties: false
+};
+
+export const TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY = {
+  type: "object",
+  properties: {
+    ...TRIAGE_SCHEMA_NO_SUMMARY.properties,
+    ...CATEGORIZED_PROPERTIES
+  },
+  required: ["is_urgent", "account_type", "reason"],
+  additionalProperties: false
+};
+
+export function getTriageSchema(summarize = true, options = {}) {
+  if (options?.categorized === true) {
+    return summarize === false ? TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY : TRIAGE_SCHEMA_CATEGORIZED;
+  }
   return summarize === false ? TRIAGE_SCHEMA_NO_SUMMARY : TRIAGE_SCHEMA;
 }
 

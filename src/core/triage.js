@@ -1,52 +1,15 @@
 import { getConfiguredModels, VALID_ACCOUNT_TYPES } from "./config.js";
-import { getSettings } from "./settings.js";
+import { DEFAULT_SETTINGS, getNotificationTargets, getSettings } from "./settings.js";
 import { evaluatePreRules, shouldSuppressForQuietHours } from "./rules.js";
-import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "./notification-format.js";
+import { emailToEnvelope, formatEnvelopeSender, isEnvelopeBatch, normalizeEnvelope, parseFiniteNumber } from "./envelope.js";
+import { composePrompt, normalizePromptProfile, renderLegacyPrompt } from "./prompt-profile.js";
+import { normalizeHooks, resolveTenantContext, runLifecycleHook, tenantScopeKey } from "./context.js";
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage, truncateText } from "./notification-format.js";
 
 const isValidTriage = (obj, requireSummary = true) => (
-  obj !== null &&
-  obj !== undefined &&
-  typeof obj.is_urgent === "boolean" &&
-  typeof obj.account_type === "string" &&
-  typeof obj.reason === "string" &&
-  (requireSummary ? typeof obj.summary === "string" : (obj.summary === undefined || obj.summary === null || typeof obj.summary === "string"))
+  obj !== null && obj !== undefined && typeof obj.is_urgent === "boolean" && typeof obj.account_type === "string"
+  && typeof obj.reason === "string" && (requireSummary ? typeof obj.summary === "string" : (obj.summary === undefined || obj.summary === null || typeof obj.summary === "string"))
 );
-
-function buildPrompt(template, email, settings) {
-  const base = template || "";
-  const replacements = {
-    "{{sender}}": email.sender || "Unknown Sender",
-    "{{subject}}": email.subject || "(No Subject)",
-    "{{body}}": email.body || "",
-    "{{to}}": email.to || "",
-    "{{date}}": email.date || ""
-  };
-
-  let prompt = base;
-  let hasEmailTokens = false;
-  for (const [token, value] of Object.entries(replacements)) {
-    if (prompt.includes(token)) {
-      hasEmailTokens = true;
-      prompt = prompt.split(token).join(value);
-    }
-  }
-
-  if (!hasEmailTokens) {
-    prompt += `\n\nINCOMING EMAIL:\n- SENDER: ${replacements["{{sender}}"]}\n- SUBJECT: ${replacements["{{subject}}"]}\n- BODY: ${replacements["{{body}}"]}`;
-  }
-
-  if (settings?.sensitivity === "high") {
-    prompt += "\n\nSENSITIVITY: High. Err on the side of marking borderline emails as urgent.";
-  } else if (settings?.sensitivity === "low") {
-    prompt += "\n\nSENSITIVITY: Low. Only mark truly critical or time-sensitive emails as urgent.";
-  }
-
-  if (settings?.summarize === false) {
-    prompt += "\n\nSUMMARIZATION: Disabled. Do not generate a summary; set \"summary\" to \"\" or omit it.";
-  }
-
-  return prompt;
-}
 
 function extractTriagePayload(rawResult, requireSummary = true) {
   if (isValidTriage(rawResult, requireSummary)) return rawResult;
@@ -56,140 +19,245 @@ function extractTriagePayload(rawResult, requireSummary = true) {
   return isValidTriage(parsed, requireSummary) ? parsed : null;
 }
 
-function formatNotificationPayload(triage, email, settings, shouldSummarize = true) {
-  const includeReason = settings?.includeReason !== false;
-  const includeAccountType = settings?.includeAccountType !== false;
-  const footerLines = buildFooterLines({
-    reason: triage.reason,
-    accountType: triage.account_type,
-    includeReason,
-    includeAccountType
-  });
-
-  const title = shouldSummarize
-    ? (email.subject || "Email Alert").slice(0, 80)
-    : buildEmailTitle({ sender: email.sender, subject: email.subject }, 120);
-
-  const message = shouldSummarize
-    ? [triage.summary, ...footerLines].join("\n\n")
-    : composeBoundedMessage({
-      header: buildMetadataLines({ sender: email.sender, to: email.to }).join("\n"),
-      body: email.body,
-      footer: footerLines.join("\n")
-    });
-
+function normalizeInput(envelopeOrBatch, maxBodyLength) {
+  if (!isEnvelopeBatch(envelopeOrBatch)) return normalizeEnvelope(envelopeOrBatch, { maxBodyLength });
+  const messages = (envelopeOrBatch.messages || []).map((m) => normalizeEnvelope(m, { maxBodyLength }));
+  const contextMessages = (envelopeOrBatch.contextMessages || []).map((m) => normalizeEnvelope(m, { maxBodyLength }));
+  const first = messages[0] || {};
   return {
-    title,
-    message,
-    sound: settings?.defaultSound || "siren",
-    priority: Number.isFinite(Number(settings?.defaultPriority)) ? Number(settings.defaultPriority) : 1,
-    accountType: triage.account_type,
-    reason: triage.reason,
-    summary: triage.summary,
-    sender: email.sender,
-    to: email.to,
-    subject: email.subject,
-    body: email.body,
-    date: email.date,
-    summarized: shouldSummarize,
-    includeReason,
-    includeAccountType
+    ...envelopeOrBatch, kind: "batch", accountId: envelopeOrBatch.accountId || first.accountId || "default",
+    source: envelopeOrBatch.source || first.source || { kind: "chat", provider: "chat" },
+    conversation: envelopeOrBatch.conversation || first.conversation || { id: "default", type: "dm", name: "" },
+    messages, contextMessages
   };
 }
 
-export async function runTriage(sender, subject, body, env, options = {}) {
-  const startedAt = Date.now();
-  const dryRun = Boolean(options.dryRun);
-  const settings = options.settings || await getSettings(env);
-  const email = {
-    sender: sender || "Unknown Sender",
-    subject: subject || "(No Subject)",
-    body: String(body || "").slice(0, settings.maxBodyLength || 2000),
-    to: options.to || "",
-    date: options.date || ""
+function shouldUsePromptProfile(input, settings) {
+  const isDefaultPrompt = !settings?.urgencyPrompt || settings.urgencyPrompt === DEFAULT_SETTINGS.urgencyPrompt;
+  if (settings?.promptProfile && (settings.preferPromptProfile === true || isDefaultPrompt)) return true;
+  return Boolean((isEnvelopeBatch(input) || input?.source?.kind === "chat") && isDefaultPrompt);
+}
+
+function applyCategoryPolicy(payload, profile, settings) {
+  const settingsPriority = parseFiniteNumber(settings?.defaultPriority);
+  const defaultPriority = payload.is_urgent ? (settingsPriority !== null ? settingsPriority : 1) : 0;
+  const categoryId = typeof payload.category_id === "string" ? payload.category_id.trim() : "";
+  const rawConfidence = parseFiniteNumber(payload.confidence);
+  const confidence = rawConfidence !== null ? Math.max(0, Math.min(1, rawConfidence)) : null;
+  const matchedCategory = profile && categoryId ? profile.categories.find((c) => c.enabled && c.id === categoryId) || null : null;
+  const rawPriority = parseFiniteNumber(payload.priority);
+  let isUrgent = payload.is_urgent;
+  let priority = rawPriority !== null ? Math.max(0, Math.min(3, Math.round(rawPriority))) : (matchedCategory ? matchedCategory.priority : defaultPriority);
+  if (matchedCategory?.notify === "never" || matchedCategory?.priority === 0) { isUrgent = false; priority = 0; }
+  else if (matchedCategory?.notify === "always") { isUrgent = true; if (priority === 0) priority = matchedCategory.priority; }
+  return {
+    matchedCategory,
+    triage: { is_urgent: isUrgent, account_type: payload.account_type, reason: payload.reason, summary: typeof payload.summary === "string" ? payload.summary : "", priority, category_id: categoryId || null, confidence }
+  };
+}
+
+function formatNotificationPayload(triage, input, settings, shouldSummarize, matchedCategory) {
+  const includeReason = settings?.includeReason !== false;
+  const includeAccountType = settings?.includeAccountType !== false;
+  const footerLines = buildFooterLines({ reason: triage.reason, accountType: triage.account_type, includeReason, includeAccountType });
+  const isBatch = isEnvelopeBatch(input);
+  const sourceKind = input?.source?.kind || "email";
+  const convId = input?.conversation?.id || "";
+  const filter = matchedCategory?.targetFilter || null;
+  const sound = filter?.sound || settings?.defaultSound || "siren";
+  const filterPriority = parseFiniteNumber(filter?.priority);
+  const settingsPriority = parseFiniteNumber(settings?.defaultPriority);
+  const priority = filterPriority !== null ? filterPriority : (settingsPriority !== null ? settingsPriority : 1);
+  const common = {
+    sound, priority, accountType: triage.account_type, reason: triage.reason, summary: triage.summary,
+    summarized: shouldSummarize, includeReason, includeAccountType, categoryId: triage.category_id,
+    triagePriority: triage.priority, groupKey: convId || undefined, conversationId: convId || undefined, sourceKind
   };
 
-  const summarizeEnabled = settings.summarize !== false;
-  let triage = null;
-  let usedModel = null;
-  let source = "ai";
-  let matchedRule = null;
-  const errors = [];
+  if (!isBatch && sourceKind === "email") {
+    const sender = formatEnvelopeSender(input.sender);
+    const title = shouldSummarize ? (input.subject || "Email Alert").slice(0, 80) : buildEmailTitle({ sender, subject: input.subject }, 120);
+    const message = shouldSummarize ? [triage.summary, ...footerLines].join("\n\n") : composeBoundedMessage({ header: buildMetadataLines({ sender, to: input.to }).join("\n"), body: input.bodyText, footer: footerLines.join("\n") });
+    return { title, message, ...common, sender, to: input.to, subject: input.subject, body: input.bodyText, date: input.date };
+  }
 
-  const ruleVerdict = evaluatePreRules(email, settings);
-  if (ruleVerdict) {
-    matchedRule = ruleVerdict._ruleMatch;
-    source = "rule";
-    usedModel = `rule:${matchedRule.rule}`;
-    triage = {
-      is_urgent: ruleVerdict.is_urgent,
-      account_type: ruleVerdict.account_type,
-      reason: ruleVerdict.reason,
-      summary: ruleVerdict.summary
-    };
-  } else {
-    let invokeModel = options.invokeModel;
-    if (!invokeModel) {
-      const { createModelInvoker } = await import("../providers/index.js");
-      invokeModel = createModelInvoker(settings, env);
+  const messages = isBatch ? input.messages : [input];
+  const lastMsg = messages[messages.length - 1] || {};
+  const convLabel = input.conversation?.name || input.subject || convId || "Message Alert";
+  const body = isBatch || sourceKind === "chat"
+    ? messages.map((m) => `${formatEnvelopeSender(m.sender)}:${m.quotedMessage?.text ? ` [replying to "${m.quotedMessage.text.slice(0, 80)}"]` : ""} ${m.bodyText || ""}`.trim()).join("\n")
+    : (input.bodyText || "");
+  const header = isBatch ? `${input.conversation?.type || "chat"}: ${convLabel}` : buildMetadataLines({ sender: formatEnvelopeSender(lastMsg.sender), to: input.to }).join("\n");
+  return {
+    title: truncateText(convLabel, shouldSummarize ? 80 : 120),
+    message: shouldSummarize ? [triage.summary, ...footerLines].join("\n\n") : composeBoundedMessage({ header, body, footer: footerLines.join("\n") }),
+    ...common, sender: formatEnvelopeSender(lastMsg.sender), to: lastMsg.to || "", subject: convLabel, body, date: lastMsg.date || ""
+  };
+}
+
+async function applyDedupe(input, tenant, dedupeStore, dryRun) {
+  if (!dedupeStore) return { skippedAll: false, input, markedScopes: [] };
+  const markedScopes = [];
+  const check = async (msg) => {
+    if (!msg?.messageId) return false;
+    const scope = { tenant, accountId: msg.accountId || input.accountId || "default", messageId: msg.messageId };
+    const isDuplicate = dryRun ? await dedupeStore.has(scope) : await dedupeStore.checkAndMark(scope);
+    if (!dryRun && !isDuplicate) markedScopes.push(scope);
+    return isDuplicate;
+  };
+  if (!isEnvelopeBatch(input)) return { skippedAll: await check(input), input, markedScopes };
+  const remaining = [];
+  for (const msg of input.messages) { if (!(await check(msg))) remaining.push(msg); }
+  return remaining.length === 0 ? { skippedAll: true, input, markedScopes } : { skippedAll: false, input: { ...input, messages: remaining }, markedScopes };
+}
+
+function buildResult(fields) {
+  const { triage, usedModel, provider, source, matchedRule, matchedCategory, suppressed, suppressedByCooldown, deduplicated, shouldSummarize, errors, startedAt, tenant } = fields;
+  return {
+    ...triage,
+    _meta: {
+      model: usedModel, provider, source, matchedRule,
+      suppressedByQuietHours: suppressed, suppressedByCooldown, deduplicated,
+      quietHoursOverride: Boolean(matchedCategory?.quietHoursOverride),
+      categoryId: triage.category_id, priority: triage.priority,
+      dispatched: false, summarized: shouldSummarize,
+      fallbackAttempts: errors.length, durationMs: Date.now() - startedAt, tenant
+    }
+  };
+}
+
+async function runModelFallback(env, settings, prompt, useProfile, summarizeEnabled, activeProfile, customInvoker, errors) {
+  let invokeModel = customInvoker;
+  if (!invokeModel) {
+    const { createModelInvoker } = await import("../providers/index.js");
+    invokeModel = createModelInvoker({ ...settings, categorized: useProfile }, env);
+  }
+  for (const model of getConfiguredModels(env, settings)) {
+    try {
+      const parsed = await invokeModel(env, model, prompt);
+      const payload = extractTriagePayload(parsed, summarizeEnabled);
+      if (!payload) throw new Error(`Output violated schema: ${JSON.stringify(parsed)}`);
+      if (!VALID_ACCOUNT_TYPES.has(payload.account_type)) throw new Error(`Invalid account_type: ${payload.account_type}`);
+      return { ...applyCategoryPolicy(payload, activeProfile, settings), usedModel: model };
+    } catch (err) {
+      errors.push(`${model}: ${err.message}`);
+    }
+  }
+  throw new Error(`All models failed. Details: ${errors.join(" | ")}`);
+}
+
+async function dispatchWithHooks(env, options, ctx, input, result, settings, shouldSummarize, matchedCategory, hooks, conversationKey, nowMs) {
+  let payload = formatNotificationPayload(result, input, settings, shouldSummarize, matchedCategory);
+  const targetIds = Array.isArray(matchedCategory?.targetFilter?.targetIds) && matchedCategory.targetFilter.targetIds.length > 0 ? matchedCategory.targetFilter.targetIds : null;
+  const hasBeforeNotify = hooks.some((h) => typeof h.beforeNotify === "function");
+  let targets = targetIds || hasBeforeNotify ? await getNotificationTargets(env, ctx.tenant) : undefined;
+  if (targetIds && targets) targets = targets.filter((t) => targetIds.includes(t.id) || targetIds.includes(t.type));
+  let suppressNotify = false;
+  for (const hook of hooks) {
+    if (typeof hook.beforeNotify !== "function") continue;
+    const decision = await hook.beforeNotify(ctx, input, result, targets, payload);
+    if (decision === false) suppressNotify = true;
+    else if (Array.isArray(decision)) targets = decision;
+    else if (decision && typeof decision === "object") {
+      if (decision.suppress === true) suppressNotify = true;
+      if (Array.isArray(decision.targets)) targets = decision.targets;
+      if (decision.payload && typeof decision.payload === "object") payload = decision.payload;
+    }
+  }
+  if (suppressNotify) return;
+  result._meta.dispatch = await options.dispatchNotifications(env, payload, { tenant: ctx.tenant, ...(Array.isArray(targets) ? { targets } : {}) });
+  result._meta.dispatched = true;
+  const tracker = options.cooldownTracker || options.conversationBuffer;
+  if (typeof tracker?.recordAlert === "function" && result._meta.dispatch?.sent !== 0) tracker.recordAlert(conversationKey, result.priority, nowMs);
+}
+
+export async function triageEnvelope(envelopeOrBatch, env, options = {}) {
+  const startedAt = Date.now();
+  const dryRun = Boolean(options.dryRun);
+  const hooks = normalizeHooks(options.hooks);
+  const tenant = resolveTenantContext(options.tenant || envelopeOrBatch?.tenant);
+  const settings = options.settings || await getSettings(env, tenant);
+  let input = normalizeInput(envelopeOrBatch, settings.maxBodyLength || 2000);
+  const conversationKey = tenantScopeKey(tenant, "conv", input.accountId, input.conversation?.id || "default");
+  const ctx = { tenant, settings, dryRun, env, conversationKey, sourceKind: input.source?.kind || "email", startedAt };
+  const summarizeEnabled = settings.summarize !== false;
+  const nowDate = options.now instanceof Date ? options.now : new Date();
+  const nowMs = nowDate.getTime();
+  const errors = [];
+  let markedScopes = [];
+
+  try {
+    const deduped = await applyDedupe(input, tenant, options.dedupeStore, dryRun);
+    input = deduped.input;
+    markedScopes = deduped.markedScopes;
+    if (deduped.skippedAll) {
+      const result = buildResult({
+        triage: { is_urgent: false, account_type: "OTHER", reason: "Duplicate message skipped", summary: "", priority: 0, category_id: null, confidence: 1 },
+        usedModel: "dedupe", provider: "dedupe", source: "dedupe", matchedRule: null, matchedCategory: null,
+        suppressed: false, suppressedByCooldown: false, deduplicated: true, shouldSummarize: false, errors, startedAt, tenant
+      });
+      const hookAfter = await runLifecycleHook(hooks, "afterTriage", [ctx, input, result]);
+      return hookAfter && typeof hookAfter === "object" ? hookAfter : result;
     }
 
-    const prompt = buildPrompt(settings.urgencyPrompt, email, settings);
-    const models = getConfiguredModels(env, settings);
+    const hookInput = await runLifecycleHook(hooks, "beforeRules", [ctx, input]);
+    if (hookInput && typeof hookInput === "object") input = hookInput;
 
-    for (const model of models) {
-      try {
-        const parsed = await invokeModel(env, model, prompt);
-        const payload = extractTriagePayload(parsed, summarizeEnabled);
-        if (!payload) {
-          throw new Error(`Output violated schema: ${JSON.stringify(parsed)}`);
-        }
-        if (!VALID_ACCOUNT_TYPES.has(payload.account_type)) {
-          throw new Error(`Invalid account_type: ${payload.account_type}`);
-        }
-        triage = {
-          is_urgent: payload.is_urgent,
-          account_type: payload.account_type,
-          reason: payload.reason,
-          summary: typeof payload.summary === "string" ? payload.summary : ""
-        };
-        usedModel = model;
-        break;
-      } catch (err) {
-        errors.push(`${model}: ${err.message}`);
+    let triage = null;
+    let usedModel = null;
+    let source = "ai";
+    let matchedRule = null;
+    let matchedCategory = null;
+    const ruleVerdict = evaluatePreRules(input, settings);
+    if (ruleVerdict) {
+      matchedRule = ruleVerdict._ruleMatch;
+      source = "rule";
+      usedModel = `rule:${matchedRule.rule}`;
+      triage = { is_urgent: ruleVerdict.is_urgent, account_type: ruleVerdict.account_type, reason: ruleVerdict.reason, summary: ruleVerdict.summary, priority: ruleVerdict.priority, category_id: null, confidence: 1 };
+    } else {
+      const useProfile = shouldUsePromptProfile(input, settings);
+      const activeProfile = useProfile ? normalizePromptProfile(settings.promptProfile) : null;
+      let prompt = useProfile ? composePrompt(activeProfile, input, settings) : renderLegacyPrompt(settings.urgencyPrompt, input, settings);
+      const hookModel = await runLifecycleHook(hooks, "beforeModel", [ctx, input, prompt]);
+      if (typeof hookModel === "string") prompt = hookModel;
+      if (hookModel && typeof hookModel === "object" && typeof hookModel.prompt === "string") prompt = hookModel.prompt;
+      if (hookModel && typeof hookModel === "object" && hookModel.verdict) {
+        ({ triage, matchedCategory } = applyCategoryPolicy(hookModel.verdict, activeProfile, settings));
+        source = "hook";
+        usedModel = hookModel.model || "hook:beforeModel";
+      } else {
+        ({ triage, matchedCategory, usedModel } = await runModelFallback(env, settings, prompt, useProfile, summarizeEnabled, activeProfile, options.invokeModel, errors));
       }
     }
 
-    if (!triage) {
-      throw new Error(`All models failed. Details: ${errors.join(" | ")}`);
+    const shouldSummarize = summarizeEnabled && Boolean(triage.summary && triage.summary.trim());
+    const result = buildResult({
+      triage, usedModel, provider: source === "ai" ? (settings.aiProvider || "cloudflare") : source,
+      source, matchedRule, matchedCategory, suppressed: false, suppressedByCooldown: false,
+      deduplicated: false, shouldSummarize, errors, startedAt, tenant
+    });
+    result._meta.suppressedByQuietHours = shouldSuppressForQuietHours(result, settings, nowDate);
+    const tracker = options.cooldownTracker || options.conversationBuffer;
+    if (result.is_urgent && !result._meta.suppressedByQuietHours && typeof tracker?.shouldSuppressAlert === "function") {
+      result._meta.suppressedByCooldown = Boolean(tracker.shouldSuppressAlert(conversationKey, result.priority, nowMs)?.suppressed);
     }
-  }
-
-  const shouldSummarize = summarizeEnabled && Boolean(triage.summary && triage.summary.trim());
-
-  const result = {
-    ...triage,
-    _meta: {
-      model: usedModel,
-      provider: source === "rule" ? "rule" : (settings.aiProvider || "cloudflare"),
-      source,
-      matchedRule,
-      suppressedByQuietHours: false,
-      dispatched: false,
-      summarized: shouldSummarize,
-      fallbackAttempts: errors.length,
-      durationMs: Date.now() - startedAt
+    if (result.is_urgent && !dryRun && !result._meta.suppressedByQuietHours && !result._meta.suppressedByCooldown && options.dispatchNotifications) {
+      await dispatchWithHooks(env, options, ctx, input, result, settings, shouldSummarize, matchedCategory, hooks, conversationKey, nowMs);
     }
-  };
-
-  const suppressed = shouldSuppressForQuietHours(result, settings, options.now);
-  result._meta.suppressedByQuietHours = suppressed;
-
-  if (result.is_urgent && !dryRun && !suppressed && options.dispatchNotifications) {
-    const payload = formatNotificationPayload(result, email, settings, shouldSummarize);
-    result._meta.dispatch = await options.dispatchNotifications(env, payload);
-    result._meta.dispatched = true;
+    const hookAfter = await runLifecycleHook(hooks, "afterTriage", [ctx, input, result]);
+    return hookAfter && typeof hookAfter === "object" ? hookAfter : result;
+  } catch (err) {
+    if (typeof options.dedupeStore?.delete === "function") {
+      for (const scope of markedScopes) { try { await options.dedupeStore.delete(scope); } catch { continue; } }
+    }
+    await runLifecycleHook(hooks, "onError", [ctx, input, err]);
+    throw err;
   }
+}
 
-  return result;
+export async function runTriage(sender, subject, body, env, options = {}) {
+  return triageEnvelope(emailToEnvelope({
+    from: sender || "Unknown Sender", subject: subject || "(No Subject)",
+    body: String(body || ""), to: options.to || "", date: options.date || "", messageId: options.messageId || ""
+  }), env, options);
 }

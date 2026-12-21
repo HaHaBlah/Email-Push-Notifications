@@ -36,7 +36,10 @@ export async function invokeModel(env, model, prompt, options = {}) {
     try {
       aiData = await env.AI.run(...runArgs({
         messages: [{ role: "user", content: prompt }],
-        response_format: { type: "json_schema", json_schema: getTriageSchema(options.summarize !== false) }
+        response_format: {
+          type: "json_schema",
+          json_schema: getTriageSchema(options.summarize !== false, { categorized: Boolean(options.categorized) })
+        }
       }));
     } catch (schemaErr) {
       if (schemaErr.message?.includes("JSON Mode") || schemaErr.message?.includes("response_format")) {

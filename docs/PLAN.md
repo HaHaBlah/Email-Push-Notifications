@@ -9,21 +9,21 @@ Receive or sync incoming emails (implemented in v1) and, in planned phases, mult
 
 ## Scope
 
-### Implemented (v1 Baseline)
+### Implemented (v1 Baseline + Phase 5 Core)
 See [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) for verified module and pipeline details, and `GET /notifiers` / `GET /providers` for live schemas:
 - Zero-GitHub (`npm run quick-deploy` / `npx`) and 1-click Cloudflare deploy with auto-provisioned `SETTINGS_KV` and `AI`.
 - Dual email ingest: native Cloudflare Email Routing (`email()`) and zero-domain HTTP webhook (`POST /inbound/email`, supporting CloudMailin, Resend Inbound, Mailgun, and raw MIME).
 - Capability-token protected minimal **single-page harness** at `/settings?token=<ADMIN_TOKEN>` (no top nav bar).
-- Configurable AI providers (`cloudflare`, `openai`-compatible, `anthropic`, `gemini`, plus `@cf/cloudflare/clef`) with sequential model fallback, deterministic pre-rules, quiet hours, and full-body `summarize` toggle.
+- Canonical `MessageEnvelope` / `EnvelopeBatch`, `TenantContext`, lifecycle hooks (`beforeRules`, `beforeModel`, `afterTriage`, `beforeNotify`, `onError`), optional `ConversationBuffer` burst coalescing/sliding context/alert cooldown, categorized `PromptProfile` engine (`composePrompt`), `DedupeStore` / `SyncCursorStore` abstractions, and `package.json` export boundaries (`.`, `./core`, `./providers`, `./notifiers`, `./app`, `./server`, `./worker`).
+- Configurable AI providers (`cloudflare`, `openai`-compatible, `anthropic`, `gemini`, plus `@cf/cloudflare/clef`) with sequential model fallback, deterministic typed sender/conversation/keyword pre-rules, quiet hours (with `quietHoursOverride`), and full-body `summarize` toggle.
 - Multi-target concurrent push dispatch (`ntfy`, `pushover`, `telegram`, `bark`, `gotify`, `pushbullet`, `discord`, `slack`, `webhook`) with step-by-step pipeline testing (`/test/inbound`, `/test/ai`, `/test/notify/:targetId`, `/test/notify`, `/test/telegram/chats`).
 
-### Roadmap Scope (Phases 5+)
+### Roadmap Scope (Phases 6+)
 See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port contracts and trade-offs:
-- Multi-hoster packaging (Docker for `src/server.js`, Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly).
+- Multi-hoster packaging (Docker for `src/server.js`, Vercel + Upstash Redis, Deno Deploy, Railway/Render/Fly) and runtime `ConversationBuffer` adapters (Durable Objects / SQLite / Redis).
 - Direct OAuth/protocol email connectors (MS Graph, Gmail API, JMAP, IMAP/IDLE) and chat/event connectors (**Telegram Personal Account via MTProto User API** first, generic `POST /inbound/message` webhook, WhatsApp bridge/mobile/Business, Discord Bot/Android notifications/opt-in relay, Slack, Teams, Matrix, ops webhooks).
 - Optional zero-dev-cost channels and UI capabilities: VAPID Web Push / PWA notifications, richer `/settings` UI beyond the v1 minimal harness, and email-sending notifiers (`send_email` / SMTP / API on user's own account).
-- Stateful `ConversationBuffer` burst coalescing, sliding context, structural noise pre-filters, and alert cooldown/escalation (bypassed by stateless email).
-- Categorized, priority-driven `PromptProfile` engine and `@email-triage/core` package boundaries for separate Mobile and SaaS repositories.
+- Local decision model cascades, mobile SDK/push bridges, and multi-tenant org policy inheritance / SSO for separate Mobile and SaaS repositories.
 - Upstream update guide / GitHub Actions sync workflow for forks.
 
 ### Repository Boundaries (Cost & Packaging)
@@ -60,10 +60,10 @@ See [`docs/TARGET_ARCHITECTURE.md`](./TARGET_ARCHITECTURE.md) for full port cont
 - [x] Split router/routes/UI (`src/app.js`, `src/routes/`, `src/ui/`) and domain unit tests (`test/*.test.js`), enforcing lint (`local/no-comments`) and `tsc --noEmit` in CI.
 
 ### Phase 5: Framework Core Abstractions, Multi-Source Envelopes & Categorized Prompt Engine
-- [ ] Introduce canonical `MessageEnvelope` (supporting `source.kind: "email" | "chat" | "event" | "notification"`, typed sender identifiers, conversation metadata, `quotedMessage`, and structural signals), `TenantContext` (defaulting to single-user `"default"`), and pipeline lifecycle hooks (`beforeRules`, `beforeModel`, `afterTriage`, `beforeNotify`, `onError`).
-- [ ] Add optional `ConversationBuffer` / burst-coalescing port (per-conversation debounce window + `maxWaitMs`, urgent fast-path bypass, structural noise pre-filters, sliding context window separating already-triaged context from new messages, and alert cooldown/escalation) with stateless immediate bypass for email.
-- [ ] Implement categorized / priority-based prompt profiles (`PromptProfile` + source-aware `composePrompt()` rendering structured email vs. chronological chat transcripts) merged internally into a single LLM prompt, while preserving backward compatibility with raw `urgencyPrompt` overrides and generalizing pre-rules to match typed sender IDs/handles and conversations.
-- [ ] Add `DedupeStore` / `SyncCursorStore` interfaces and package export boundaries (`core`, `providers`, `notifiers`, `app`) ready for external consumers.
+- [x] Introduce canonical `MessageEnvelope` (supporting `source.kind: "email" | "chat" | "event" | "notification"`, typed sender identifiers, conversation metadata, `quotedMessage`, and structural signals), `TenantContext` (defaulting to single-user `"default"`), and pipeline lifecycle hooks (`beforeRules`, `beforeModel`, `afterTriage`, `beforeNotify`, `onError`).
+- [x] Add optional `ConversationBuffer` / burst-coalescing port (per-conversation debounce window + `maxWaitMs`, urgent fast-path bypass, structural noise pre-filters, sliding context window separating already-triaged context from new messages, and alert cooldown/escalation) with stateless immediate bypass for email.
+- [x] Implement categorized / priority-based prompt profiles (`PromptProfile` + source-aware `composePrompt()` rendering structured email vs. chronological chat transcripts) merged internally into a single LLM prompt, while preserving backward compatibility with raw `urgencyPrompt` overrides and generalizing pre-rules to match typed sender IDs/handles and conversations.
+- [x] Add `DedupeStore` / `SyncCursorStore` interfaces and package export boundaries (`core`, `providers`, `notifiers`, `app`) ready for external consumers.
 
 ### Phase 6: Multi-Hoster Quick-Deploy, Storage Adapters & Generic Multi-Source Webhook
 - [ ] Add Upstash Redis (`createUpstashStore`) and SQL/D1 (`createSqlStore`) adapters implementing the `StateStore` interface, plus runtime `ConversationBuffer` adapters (in-memory/SQLite for Node/Docker; optional Cloudflare Durable Objects with `alarm()` for stateful chat buffering on Workers without breaking KV-only email deploys).

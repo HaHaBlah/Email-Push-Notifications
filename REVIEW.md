@@ -27,9 +27,9 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
   - Secrets (`ADMIN_TOKEN`, `INGEST_TOKEN`, `aiApiKey`, provider keys, notifier tokens/webhooks) stay gated behind auth and absent from unauthenticated responses, error details, logs, and committed files.
 - **Portable core:** `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` use standard Web/JS APIs only so `src/server.js` (Node.js) and `src/worker.js` (Workers) behave identically.
 - **Pipeline invariants:**
-  - `evaluatePreRules()` precedence stays strictly `neverUrgentSenders` > `ignoreKeywords` > `alwaysUrgentSenders` > `urgentKeywords`.
-  - `shouldSuppressForQuietHours()` suppresses AI-classified urgent emails in `[start, end)` and bypasses suppression for rule-matched urgent emails only when `allowPriorityRules !== false`.
-  - `runTriage()` validates `getTriageSchema(settings.summarize !== false)` fields and `VALID_ACCOUNT_TYPES`, tries configured fallback models sequentially, and throws an aggregated error only if all models fail.
+  - `evaluatePreRules()` precedence stays strictly `neverUrgentSenders` > `ignoreConversations` > `ignoreKeywords` > `alwaysUrgentSenders` > `alwaysUrgentConversations` > `urgentKeywords`.
+  - `shouldSuppressForQuietHours()` suppresses AI-classified urgent alerts in `[start, end)` and bypasses suppression for rule-matched urgent alerts when `allowPriorityRules !== false` or when `quietHoursOverride === true`.
+  - `triageEnvelope()` / `runTriage()` validate `getTriageSchema(settings.summarize !== false, { categorized })` fields and `VALID_ACCOUNT_TYPES`, try configured fallback models sequentially, and throw an aggregated error only if all models fail.
   - `dispatchNotifications()` uses `Promise.allSettled()` so one failing target stays isolated from other targets.
   - Unhandled errors in `worker.email()` and `POST /inbound/email` call `notifyFailure()` inside a secondary `try/catch` so alerting errors preserve the root error.
 - **Offline tests:** Tests run 100% **offline** (**synthetic** emails, `createMemoryStore()`, mocked `fetch` / `env.AI`).
