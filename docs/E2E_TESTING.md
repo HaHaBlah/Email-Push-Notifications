@@ -17,7 +17,7 @@ When any **live** probe fails, add an **offline** regression test in `test/` (pl
 ## Shared Pre-Flight & Canary Setup
 
 1. Confirm `npm run check` exits `0`.
-2. Provision an isolated **canary** target (Worker `--name email-triage-canary` or local `src/server.js` with a temp `dataFile`) and a disposable push channel (e.g., `https://ntfy.sh/YOUR_UNIQUE_TOPIC` plus one mobile channel you rely on).
+2. Provision an isolated **canary** target (Worker `--name email-triage-canary` or local `src/server.js` with a temp `dataFile`) and a disposable push channel (e.g., private `ntfy` topic plus one mobile channel you rely on; note unauthenticated `https://ntfy.sh` can return `42908` from Cloudflare Workers shared egress IPs, so prefer an authenticated `ntfy.sh` token, custom ntfy `server`, or Pushover/Telegram).
 3. Keep credentials in `.dev.vars` or Wrangler secrets (`npx wrangler secret put`), using **synthetic** domains and dummy tokens (`example.com`, `test-admin-token`) in saved logs.
 4. Export current config via `GET /settings/export` before mutating rules or prompts.
 5. Keep `npm run tail` (Cloudflare Workers) or server stdout (Node.js) open during every probe so silent model fallback errors surface immediately.

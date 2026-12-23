@@ -122,7 +122,7 @@ Calls Telegram's `getUpdates` API using `{ "botToken": "..." }` to list recent `
   "category_id": "work_blocker",
   "confidence": 0.92,
   "_meta": {
-    "model": "cloudflare/auto",
+    "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "provider": "cloudflare",
     "source": "ai",
     "matchedRule": null,

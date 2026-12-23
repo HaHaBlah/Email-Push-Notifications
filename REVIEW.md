@@ -56,3 +56,4 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
 Append a 1-line check whenever an escaped bug reveals a recurring failure class (alongside an **offline** regression test in `test/`):
 - `env.ADMIN_TOKEN` and `env.INGEST_TOKEN` take precedence over store-persisted tokens in `getOrInitToken()` (`src/core/config.js`), so `/settings/rotate-token` does not override env-pinned secrets.
 - `cloudflare/auto` requires `response_format: { type: "json_object" }` instead of `json_schema`, and Workers AI models may return output in either `aiData.response` or `aiData.choices[0].message.content` (`src/providers/cloudflare.js`).
+- ntfy `X-Sequence-ID` only accepts `^[A-Za-z0-9_-]{1,64}$` (`40049` otherwise); sanitize arbitrary `groupKey`/`conversationId` values deterministically (`src/notifiers/ntfy.js`).

@@ -1,10 +1,10 @@
 import { resolveStore } from "./store.js";
 
 export const DEFAULT_MODELS = [
-  "cloudflare/auto",
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   "@cf/google/gemma-4-26b-a4b-it",
-  "@cf/meta/llama-3.1-8b-instruct"
+  "@cf/meta/llama-3.1-8b-instruct",
+  "cloudflare/auto"
 ];
 
 export const VALID_ACCOUNT_TYPES = new Set(["PERSONAL", "WORK", "AUTOMATED", "OTHER"]);
