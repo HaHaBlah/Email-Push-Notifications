@@ -34,6 +34,27 @@ test("sendPushover accepts token/user and appToken/userKey aliases", async () =>
   assert.equal(body2.expire, 3600);
 });
 
+test("sendPushover clamps priority, bounds summarized fields, and returns request id", async () => {
+  globalThis.fetch = async (url, init) => {
+    fetchCalls.push({ url, init });
+    return new Response(JSON.stringify({ status: 1, request: "req-123" }), { status: 200 });
+  };
+
+  const highRes = await sendPushover({ token: "t", user: "u", priority: 3 }, { title: "T".repeat(300), message: "M".repeat(1200) });
+  const highBody = JSON.parse(fetchCalls[0].init.body);
+  assert.equal(highBody.priority, 2);
+  assert.equal(highBody.retry, 60);
+  assert.equal(highBody.expire, 3600);
+  assert.ok(highBody.title.length <= 250);
+  assert.ok(highBody.message.length <= 1024);
+  assert.deepEqual(highRes, { request: "req-123" });
+
+  await sendPushover({ token: "t", user: "u", priority: -5 }, { title: "Fallback title", message: "" });
+  const lowBody = JSON.parse(fetchCalls[1].init.body);
+  assert.equal(lowBody.priority, -2);
+  assert.equal(lowBody.message, "Fallback title");
+});
+
 test("sendNtfy uses custom server, maps priority, and encodes non-ASCII titles safely", async () => {
   await sendNtfy({ server: "https://ntfy.example.com", topic: "mytopic", token: "secret" }, { title: "Alert 🚨", message: "Msg", priority: 1 });
   assert.ok(fetchCalls[0].url.includes("ntfy.example.com/mytopic"));
@@ -45,6 +66,34 @@ test("sendNtfy uses custom server, maps priority, and encodes non-ASCII titles s
 test("sendNtfy uses default server when not specified", async () => {
   await sendNtfy({ topic: "default" }, { title: "Alert", message: "Msg" });
   assert.ok(fetchCalls[0].url.includes("ntfy.sh/default"));
+});
+
+test("sendNtfy sanitizes X-Sequence-ID to valid ntfy syntax deterministically", async () => {
+  const validRe = /^[A-Za-z0-9_-]{1,64}$/;
+  const cases = [
+    "<html-only-canary-1@example.com>",
+    'Urgent <script>&"emoji 🚨" approval required',
+    "紧急审批",
+    "a".repeat(80),
+    "a:b",
+    "a b"
+  ];
+  await sendNtfy({ topic: "t" }, { title: "Ok", message: "Msg", groupKey: "conv-42" });
+  assert.equal(fetchCalls[0].init.headers["X-Sequence-ID"], "conv-42");
+
+  const ids = [];
+  for (const groupKey of cases) {
+    await sendNtfy({ topic: "t" }, { title: "Ok", message: "Msg", groupKey });
+    const id = fetchCalls[fetchCalls.length - 1].init.headers["X-Sequence-ID"];
+    assert.match(id, validRe);
+    ids.push(id);
+  }
+  await sendNtfy({ topic: "t" }, { title: "Ok", message: "Msg", groupKey: cases[0] });
+  assert.equal(fetchCalls[fetchCalls.length - 1].init.headers["X-Sequence-ID"], ids[0]);
+  assert.notEqual(ids[4], ids[5]);
+
+  await sendNtfy({ topic: "t" }, { title: "Ok", message: "Msg", groupKey: "   " });
+  assert.equal(fetchCalls[fetchCalls.length - 1].init.headers["X-Sequence-ID"], undefined);
 });
 
 test("sendTelegram escapes HTML and fetchTelegramChats detects chat IDs", async () => {

@@ -44,7 +44,7 @@ export const settingsStyles = `
   .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
   .inline-check { display: flex; align-items: center; margin-top: 10px; font-weight: 500; }
   .hint { font-size: 0.8rem; color: #6b7280; margin-top: 4px; }
-  .notification-target {
+  .notification-target, .profile-category {
     border: 1px solid #e5e7eb;
     padding: 12px;
     margin: 10px 0;

@@ -1,4 +1,4 @@
-import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage } from "../core/notification-format.js";
+import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage, truncateText } from "../core/notification-format.js";
 
 export async function sendPushover(target, payloadInput) {
   const token = target.token || target.appToken;
@@ -12,11 +12,14 @@ export async function sendPushover(target, payloadInput) {
   const effectivePriority = target.priority !== undefined && target.priority !== ""
     ? Number(target.priority)
     : priority;
+  const resolvedPriority = Number.isFinite(effectivePriority)
+    ? Math.max(-2, Math.min(2, Math.trunc(effectivePriority)))
+    : 0;
 
   const body = {
     token,
     user,
-    title: isFull ? buildEmailTitle(payloadInput, 250) : (title || "Email Alert"),
+    title: isFull ? buildEmailTitle(payloadInput, 250) : truncateText(title || "Email Alert", 250),
     message: isFull
       ? composeBoundedMessage({
         header: buildMetadataLines(payloadInput).join("\n"),
@@ -24,9 +27,9 @@ export async function sendPushover(target, payloadInput) {
         footer: buildFooterLines(payloadInput).join("\n"),
         maxLength: 1024
       })
-      : (message || ""),
+      : truncateText(String(message || title || "Email Alert"), 1024),
     sound: target.sound || sound || "pushover",
-    priority: Number.isFinite(effectivePriority) ? effectivePriority : 0
+    priority: resolvedPriority
   };
 
   if (target.device) body.device = target.device;
@@ -46,4 +49,5 @@ export async function sendPushover(target, payloadInput) {
   if (!response.ok || data.status !== 1) {
     throw new Error(`Pushover error: ${JSON.stringify(data)}`);
   }
+  return data?.request ? { request: data.request } : data;
 }

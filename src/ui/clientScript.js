@@ -55,9 +55,11 @@ export const settingsClientScript = `
     el('settingsArea').classList.remove('hidden');
     const token = getToken();
     el('adminUrl').textContent = window.location.origin + '/settings?token=' + token;
-    const ingestToken = s._meta?.ingestToken || '';
-    el('ingestUrl').textContent = ingestToken ? (window.location.origin + '/inbound/email?token=' + ingestToken) : '(KV not configured)';
-    el('ingestMessageUrl').textContent = ingestToken ? (window.location.origin + '/inbound/message?token=' + ingestToken) : '(KV not configured)';
+    if (s._meta && 'ingestToken' in s._meta) {
+      const ingestToken = s._meta.ingestToken || '';
+      el('ingestUrl').textContent = ingestToken ? (window.location.origin + '/inbound/email?token=' + ingestToken) : '(KV not configured)';
+      el('ingestMessageUrl').textContent = ingestToken ? (window.location.origin + '/inbound/message?token=' + ingestToken) : '(KV not configured)';
+    }
 
     renderProviderOptions(s.aiProvider || 'cloudflare');
     el('aiModels').value = s.aiModels || '';
@@ -132,7 +134,7 @@ export const settingsClientScript = `
   };
 
   el('saveSettings').onclick = async () => {
-    const targets = Array.from(document.querySelectorAll('.notification-target')).map(readTargetCard);
+    const targets = Array.from(el('targetsContainer').querySelectorAll('.notification-target')).map(readTargetCard);
     const payload = {
       urgencyPrompt: el('urgencyPrompt').value,
       aiProvider: el('aiProvider').value,

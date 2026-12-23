@@ -113,7 +113,7 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 | `ADMIN_TOKEN` | Protects `/settings*` and `/test/*` | Auto-generated UUID in KV/store |
 | `INGEST_TOKEN` | Protects `POST /inbound/email` and `POST /inbound/message` | Auto-generated UUID in KV/store |
 | `AI_PROVIDER` | Fallback provider when saved `settings.aiProvider` is empty (cold start defaults to `cloudflare`) | `cloudflare` |
-| `AI_MODELS` | Comma-separated model fallback order | `cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct` |
+| `AI_MODELS` | Comma-separated model fallback order (`cloudflare/auto` requires AI Gateway Unified Billing credits) | `@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto` |
 | `AI_GATEWAY_ID` | Optional Cloudflare AI Gateway ID | `email-triage` |
 | `OPENAI_API_KEY` | API key for OpenAI-compatible provider | — |
 | `OPENAI_BASE_URL` | Base URL for OpenAI-compatible endpoints (OpenRouter, Groq, Ollama) | `https://api.openai.com/v1` |
@@ -141,9 +141,10 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 
 ## Channel & Rule Setup Notes
 
-Configure pre-rules, quiet hours, and targets directly in `/settings` (field schemas are served live from `GET /notifiers`; pattern syntax and formatting limits live in [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)). Two channel gotchas to watch:
+Configure pre-rules, quiet hours, and targets directly in `/settings` (field schemas are served live from `GET /notifiers`; pattern syntax and formatting limits live in [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md)). Three channel gotchas to watch:
 - **Discord:** Set the destination Discord channel's notification setting to **All Messages** so webhook messages trigger mobile push alerts.
 - **Telegram:** Click the chat-discovery helper in `/settings` (or call `POST /test/telegram/chats`) after messaging your bot to populate `chatId`.
+- **ntfy (`ntfy.sh`):** Unauthenticated publishes from Cloudflare Workers share egress IPs and can hit `ntfy.sh`'s daily quota (`42908`); configure a Bearer token, a self-hosted/alternate `server`, or use Pushover/Telegram.
 
 ---
 

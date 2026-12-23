@@ -48,7 +48,7 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
   "summary": "1-2 sentence concise summary detailing what the sender wants or what happened."
 }`,
   aiProvider: "cloudflare",
-  aiModels: "cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct",
+  aiModels: "@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto",
   aiGatewayId: "email-triage",
   aiBaseUrl: "",
   aiApiKey: "",

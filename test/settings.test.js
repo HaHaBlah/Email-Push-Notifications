@@ -22,7 +22,7 @@ test("getSettings returns default settings when KV is not configured", async () 
   const settings = await getSettings({});
   assert.ok(settings.urgencyPrompt);
   assert.equal(settings.aiProvider, "cloudflare");
-  assert.equal(settings.aiModels, "cloudflare/auto,@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(settings.aiModels, "@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto");
   assert.equal(settings.aiGatewayId, "email-triage");
   assert.ok(Array.isArray(settings.notificationTargets));
   assert.ok(settings.rules);

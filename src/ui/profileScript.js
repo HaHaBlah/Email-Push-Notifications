@@ -8,7 +8,7 @@ export const settingsProfileScript = `
 
   const createCategoryRow = (cat = {}) => {
     const row = document.createElement('div');
-    row.className = 'notification-target profile-category';
+    row.className = 'profile-category';
     row.innerHTML = '<div class="notification-target-header"><strong class="catTitle"></strong><button type="button" class="danger removeCategory">Remove</button></div><div class="row"><div><label>Category ID</label><input type="text" class="catId" placeholder="critical_security"></div><div><label>Label</label><input type="text" class="catLabel" placeholder="Critical Alerts"></div><div><label>Priority (0-3)</label><input type="number" class="catPriority" min="0" max="3"></div><div><label>Notify Policy</label><select class="catNotify"><option value="always">always</option><option value="if_urgent">if_urgent</option><option value="never">never</option></select></div></div><div class="row"><label class="inline-check"><input type="checkbox" class="catEnabled"> Enabled</label><label class="inline-check"><input type="checkbox" class="catQuietOverride"> Override Quiet Hours</label></div><label>Target ID Filter (comma-separated, optional):</label><input type="text" class="catTargetIds" placeholder="target-1, ntfy"><label>Prompt Guidance:</label><textarea class="compact catGuidance" placeholder="Criteria and examples..."></textarea>';
     row.querySelector('.catId').value = cat.id || '';
     row.querySelector('.catLabel').value = cat.label || '';
@@ -35,7 +35,7 @@ export const settingsProfileScript = `
   };
 
   const readPromptProfile = () => {
-    const rows = Array.from(document.querySelectorAll('.profile-category'));
+    const rows = Array.from(el('profileCategoriesContainer').querySelectorAll('.profile-category'));
     if (rows.length === 0) return null;
     const categories = rows.map((row) => {
       const targetIds = row.querySelector('.catTargetIds').value.split(',').map((s) => s.trim()).filter(Boolean);
