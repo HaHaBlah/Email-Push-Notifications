@@ -78,4 +78,18 @@ test("settings UI scopes target and category selectors, guards _meta on reset, a
   assert.ok(!html.includes("document.querySelectorAll('.notification-target')"));
   assert.ok(html.includes("el('profileCategoriesContainer').querySelectorAll('.profile-category')"));
   assert.ok(html.includes("if (s._meta && 'ingestToken' in s._meta)"));
+  for (const uxMarker of [
+    "quickStartCard",
+    "saveBar",
+    "importSettings",
+    "welcomeBanner",
+    "generateNtfyTopic",
+    "getBrowserTimezoneOffset",
+    "X-Admin-Token",
+    "isKnownPreset",
+    "adminUrlNote"
+  ]) {
+    assert.ok(html.includes(uxMarker), `Missing UX marker: ${uxMarker}`);
+  }
+  assert.ok(!html.includes("(signed in via HttpOnly cookie)"));
 });

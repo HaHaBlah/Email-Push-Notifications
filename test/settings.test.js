@@ -23,9 +23,18 @@ test("getSettings returns default settings when KV is not configured", async () 
   assert.ok(settings.urgencyPrompt);
   assert.equal(settings.aiProvider, "cloudflare");
   assert.equal(settings.aiModels, "@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto");
-  assert.equal(settings.aiGatewayId, "email-triage");
+  assert.equal(settings.aiGatewayId, "");
   assert.ok(Array.isArray(settings.notificationTargets));
   assert.ok(settings.rules);
+});
+
+test("getSettings honors optional env AI_GATEWAY_ID override and explicit empty stored value", async () => {
+  const fromEnv = await getSettings({ AI_GATEWAY_ID: "my-gw" });
+  assert.equal(fromEnv.aiGatewayId, "my-gw");
+
+  const emptyStored = createMemoryStore({ settings: { aiGatewayId: "" } });
+  const loadedEmpty = await getSettings({ AI_GATEWAY_ID: "my-gw", SETTINGS_STORE: emptyStored });
+  assert.equal(loadedEmpty.aiGatewayId, "");
 });
 
 test("getSettings loads from KV when available", async () => {

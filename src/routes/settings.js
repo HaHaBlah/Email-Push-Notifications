@@ -1,8 +1,9 @@
-import { getOrInitToken, rotateToken } from "../core/config.js";
+import { getOrInitToken, isSetupPending, rotateToken } from "../core/config.js";
 import { getSettings, saveSettings, resetSettings } from "../core/settings.js";
 import { sanitizeSettingsForExport } from "../core/secret-vault.js";
 import { settingsHtml } from "../ui/settingsHtml.js";
-import { authorizeRequest, jsonResponse } from "./auth.js";
+import { renderSetupHtml } from "../ui/setupHtml.js";
+import { authorizeRequest, buildAdminSessionCookie, jsonResponse, wantsHtml } from "./auth.js";
 
 export async function handleSettingsRoute(request, env) {
   const url = new URL(request.url);
@@ -15,20 +16,46 @@ export async function handleSettingsRoute(request, env) {
     route: url.pathname
   });
   if (!auth.ok) {
+    if (auth.status === 401 && wantsHtml(request)) {
+      const pending = await isSetupPending(env);
+      return new Response(renderSetupHtml({ mode: pending ? "setup" : "login", fromSettings: true }), {
+        status: 401,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store"
+        }
+      });
+    }
     return new Response(auth.error, { status: auth.status });
   }
   const tenant = auth.tenant;
 
   if (url.pathname === "/settings") {
     if (request.method === "GET" && !request.headers.get("Accept")?.includes("application/json")) {
-      return new Response(settingsHtml, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      const headers = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store"
+      };
+      if (auth.tokenSource === "query" && auth.token) {
+        headers["Set-Cookie"] = buildAdminSessionCookie(auth.token, request.url);
+      }
+      return new Response(settingsHtml, { headers });
     }
 
     if (request.method === "GET") {
       const settings = sanitizeSettingsForExport(await getSettings(env, tenant));
       const canReadIngestToken = Boolean(auth.isCapabilityToken || auth.principal?.roles?.includes("org_admin"));
       const ingestToken = canReadIngestToken ? await getOrInitToken(env, "INGEST_TOKEN") : null;
-      return jsonResponse({ ...settings, _meta: { ingestToken, tenant } });
+      return jsonResponse({
+        ...settings,
+        _meta: {
+          ingestToken,
+          tenant,
+          envPinnedAdmin: Boolean(env?.ADMIN_TOKEN),
+          envPinnedIngest: Boolean(env?.INGEST_TOKEN),
+          hasEnvPushover: Boolean(env?.PUSHOVER_APP_TOKEN && env?.PUSHOVER_USER_KEY)
+        }
+      });
     }
 
     if (request.method === "POST") {
@@ -65,8 +92,12 @@ export async function handleSettingsRoute(request, env) {
   if (url.pathname === "/settings/rotate-token" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
     const key = body.key === "ADMIN_TOKEN" ? "ADMIN_TOKEN" : "INGEST_TOKEN";
+    const envPinned = Boolean(env?.[key]);
     const nextToken = await rotateToken(env, key);
-    return jsonResponse({ success: true, key, token: nextToken });
+    const extraHeaders = (key === "ADMIN_TOKEN" && !envPinned && auth.tokenSource === "cookie")
+      ? { "Set-Cookie": buildAdminSessionCookie(nextToken, request.url) }
+      : {};
+    return jsonResponse({ success: true, key, token: nextToken, envPinned }, 200, extraHeaders);
   }
 
   return new Response("Not found", { status: 404 });

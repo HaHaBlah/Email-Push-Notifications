@@ -181,7 +181,7 @@ export function formatNextSteps({ workerUrl, workerName, tokens = {}, dryRun = f
   const note = skipSecrets
     ? "\nSecrets skipped (--skip-secrets). Ensure ADMIN_TOKEN and INGEST_TOKEN are configured."
     : (preserved ? "\nExisting secrets preserved; re-run with --rotate-tokens to regenerate." : "");
-  return `\nDeploy complete!\nWorker URL: ${baseUrl}\nSettings UI: ${baseUrl}/settings?token=${adminToken}\nWebhook Ingest URL: ${baseUrl}/inbound/email?token=${ingestToken} (also visible inside /settings)${note}\n\nNext steps:\n1. Open and bookmark the Settings UI URL.\n2. If using Cloudflare Workers AI without an email-triage AI Gateway, clear AI Gateway ID in /settings (or switch provider to OpenAI/Anthropic/Gemini).\n3. Add and test a notification target (ntfy, pushover, telegram, etc.), click Save All Settings, then connect CloudMailin/Resend Inbound or Cloudflare Email Routing.`;
+  return `\nDeploy complete!\nWorker URL: ${baseUrl}\nSettings UI: ${baseUrl}/settings?token=${adminToken}\nWebhook Ingest URL: ${baseUrl}/inbound/email?token=${ingestToken} (also visible inside /settings)${note}\n\nNext steps:\n1. Open and bookmark the Settings UI URL.\n2. Pick a push channel (ntfy, Pushover, Telegram, Discord, Slack, etc.), click Test, and save your settings.\n3. Run a quick email test, then connect CloudMailin/Resend Inbound or Cloudflare Email Routing.`;
 }
 
 async function ensureCloudflareAuth(run, wranglerCmd, cwd, env, log) {
