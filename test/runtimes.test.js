@@ -63,3 +63,19 @@ test("settings UI renders Phase 5/6 controls and preserves categories on round-t
     assert.ok(html.includes(marker), `Missing UI marker: ${marker}`);
   }
 });
+
+test("settings UI scopes target and category selectors, guards _meta on reset, and parses cleanly", async () => {
+  const store = createMemoryStore();
+  const env = { ADMIN_TOKEN: "adm", INGEST_TOKEN: "ing", SETTINGS_STORE: store };
+  const html = await (await handleRequest(new Request("https://ex.com/settings?token=adm"), env)).text();
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, "Missing inline script tag");
+  assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  assert.ok(html.includes("row.className = 'profile-category';"));
+  assert.ok(!html.includes("notification-target profile-category"));
+  assert.ok(html.includes(".notification-target, .profile-category {"));
+  assert.ok(html.includes("el('targetsContainer').querySelectorAll('.notification-target')"));
+  assert.ok(!html.includes("document.querySelectorAll('.notification-target')"));
+  assert.ok(html.includes("el('profileCategoriesContainer').querySelectorAll('.profile-category')"));
+  assert.ok(html.includes("if (s._meta && 'ingestToken' in s._meta)"));
+});
