@@ -49,7 +49,7 @@ Return ONLY a valid, parseable JSON object (no markdown backticks) with these ex
 }`,
   aiProvider: "cloudflare",
   aiModels: "@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto",
-  aiGatewayId: "email-triage",
+  aiGatewayId: "",
   aiBaseUrl: "",
   aiApiKey: "",
   aiTemperature: 0.1,

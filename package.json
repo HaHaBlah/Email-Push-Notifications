@@ -21,6 +21,13 @@
   "bin": {
     "outlook-email-pushover": "./scripts/deploy-cloudflare.js"
   },
+  "cloudflare": {
+    "bindings": {
+      "SETTINGS_KV": {
+        "description": "Stores triage settings, notification targets, and auto-generated setup tokens."
+      }
+    }
+  },
   "scripts": {
     "start": "node scripts/start-server.js",
     "test": "node --test",

@@ -28,6 +28,9 @@ export declare const TRIAGE_SCHEMA_NO_SUMMARY: {
 export declare const TRIAGE_SCHEMA_CATEGORIZED: Record<string, any>;
 export declare const TRIAGE_SCHEMA_CATEGORIZED_NO_SUMMARY: Record<string, any>;
 
+export declare const getExistingToken: ConfigModule["getExistingToken"];
+export declare const isSetupPending: ConfigModule["isSetupPending"];
+export declare const setInitialToken: ConfigModule["setInitialToken"];
 export declare const getOrInitToken: ConfigModule["getOrInitToken"];
 export declare const rotateToken: ConfigModule["rotateToken"];
 export declare const getConfiguredModels: ConfigModule["getConfiguredModels"];

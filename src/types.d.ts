@@ -241,6 +241,9 @@ export interface AuthProvider {
 }
 
 export interface ConfigModule {
+  getExistingToken: (env: Env | Record<string, any>, key: string) => Promise<string | null>;
+  isSetupPending: (env: Env | Record<string, any>) => Promise<boolean>;
+  setInitialToken: (env: Env | Record<string, any>, key: string, value?: string) => Promise<string>;
   getOrInitToken: (env: Env | Record<string, any>, key: string) => Promise<string | null>;
   rotateToken: (env: Env | Record<string, any>, key: string) => Promise<string>;
   getConfiguredModels: (env: Env | Record<string, any>, settings?: Record<string, any> | null) => string[];

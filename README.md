@@ -34,11 +34,13 @@ This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, create
 
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HaHaBlah/Email-Push-Notifications)
 
+Zero required environment variables — after deploying, open your Worker URL (`/`) and click **Create Workspace & Open Settings** to auto-generate tokens, sign in via an `HttpOnly` session cookie, and configure/test your push channel in the Quick Start wizard.
+
 > If clicking the button reports `"Your GitHub authorization has expired"`, uninstall **Cloudflare Workers and Pages** under **GitHub → Settings → Applications → Installed GitHub Apps** and retry, or use the zero-GitHub `npx` / `npm run quick-deploy` flow above.
 
 ## Setup
 
-- **Zero-domain (`workers.dev` + HTTP webhook):** Deploy with `npm run quick-deploy` or `npm run deploy`, open `/settings?token=YOUR_ADMIN_TOKEN`, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
+- **Zero-domain (`workers.dev` + HTTP webhook):** Deploy with the button above or `npm run quick-deploy`, open `/` (or `/settings?token=YOUR_ADMIN_TOKEN`), add/test a push channel in **Quick Start**, copy the **Webhook Ingest URL**, and point CloudMailin or Resend Inbound at it.
 - **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
 - **Self-hosted Node.js / Docker:** Run `npm start` or `docker compose up -d` (set `SQLITE_FILE` and `ENABLE_CONVERSATION_BUFFER=true` for persistent SQLite + chat burst buffering).
 - **Vercel / Deno Deploy / Cloudflare DO:** See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for `vercel.json` + Upstash Redis, `deno.js` + Deno KV, and optional `wrangler.do.jsonc` Durable Object buffering.

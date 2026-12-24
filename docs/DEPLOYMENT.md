@@ -23,7 +23,7 @@ npm run quick-deploy
 [`scripts/deploy-cloudflare.js`](../scripts/deploy-cloudflare.js) authenticates via `wrangler login`, deploys the Worker (auto-provisioning `SETTINGS_KV` and `AI`), inspects existing secrets (`wrangler secret list --format json`) so re-deploys preserve existing tokens, uploads missing `ADMIN_TOKEN` / `INGEST_TOKEN` values via `wrangler secret bulk` over `stdin`, and prints your Settings UI and Webhook Ingest URLs. Run `node scripts/deploy-cloudflare.js --help` for supported flags (`--name`, `--account-id`, `--admin-token`, `--ingest-token`, `--rotate-tokens`, `--skip-secrets`, `--dry-run`).
 
 ### Option B: One-Click Cloudflare Deploy (Requires GitHub)
-Use the **Deploy to Cloudflare Workers** button in [`README.md`](../README.md) to provision `SETTINGS_KV` and `AI` from [`wrangler.jsonc`](../wrangler.jsonc).
+Use the **Deploy to Cloudflare Workers** button in [`README.md`](../README.md) to provision `SETTINGS_KV` and `AI` from [`wrangler.jsonc`](../wrangler.jsonc) with **zero required environment variables**. Then open the deployed Worker URL (`/`), click **Create Workspace & Open Settings** (generates `ADMIN_TOKEN` and `INGEST_TOKEN` in `SETTINGS_KV` and sets an `HttpOnly; SameSite=Strict` session cookie), copy/bookmark the one-time token shown in the welcome banner, and finish the 3-step Quick Start checklist. Note: Cloudflare KV is eventually consistent globally, so if deploying to a public URL and you want to eliminate the brief first-run claim window, prefer Option A (`npm run quick-deploy`) or pin `ADMIN_TOKEN` with `npx wrangler secret put ADMIN_TOKEN`.
 
 > **Troubleshooting `"Your GitHub authorization has expired"`:** Uninstall **Cloudflare Workers and Pages** under **GitHub → Settings → Applications → Installed GitHub Apps** and retry, or use **Option A** above.
 
@@ -33,7 +33,7 @@ npm install
 npm run deploy
 ```
 
-Optionally pin tokens as Wrangler secrets (otherwise `ADMIN_TOKEN` and `INGEST_TOKEN` auto-generate in `SETTINGS_KV` on first request):
+Optionally pin tokens as Wrangler secrets (otherwise `ADMIN_TOKEN` and `INGEST_TOKEN` are initialized via first-run `POST /setup/init`, and `INGEST_TOKEN` is also lazily initialized on authenticated `GET /settings` JSON):
 
 ```bash
 npx wrangler secret put ADMIN_TOKEN
@@ -114,7 +114,7 @@ Set variables in [`wrangler.jsonc`](../wrangler.jsonc) (`vars`), `.dev.vars` (lo
 | `INGEST_TOKEN` | Protects `POST /inbound/email` and `POST /inbound/message` | Auto-generated UUID in KV/store |
 | `AI_PROVIDER` | Fallback provider when saved `settings.aiProvider` is empty (cold start defaults to `cloudflare`) | `cloudflare` |
 | `AI_MODELS` | Comma-separated model fallback order (`cloudflare/auto` requires AI Gateway Unified Billing credits) | `@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/google/gemma-4-26b-a4b-it,@cf/meta/llama-3.1-8b-instruct,cloudflare/auto` |
-| `AI_GATEWAY_ID` | Optional Cloudflare AI Gateway ID | `email-triage` |
+| `AI_GATEWAY_ID` | Optional Cloudflare AI Gateway ID (blank runs direct Workers AI) | `""` |
 | `OPENAI_API_KEY` | API key for OpenAI-compatible provider | — |
 | `OPENAI_BASE_URL` | Base URL for OpenAI-compatible endpoints (OpenRouter, Groq, Ollama) | `https://api.openai.com/v1` |
 | `ANTHROPIC_API_KEY` | API key for Anthropic Claude | — |

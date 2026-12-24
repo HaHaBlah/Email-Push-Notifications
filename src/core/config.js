@@ -95,7 +95,65 @@ function generateToken() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
-  return "token_" + Math.random().toString(36).substring(2, 15);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  throw new Error("Cryptographically secure random generator is unavailable");
+}
+
+const initLocks = new WeakMap();
+
+async function withInitLock(lockKey, fn) {
+  if (!lockKey || (typeof lockKey !== "object" && typeof lockKey !== "function")) {
+    return fn();
+  }
+  const previous = initLocks.get(lockKey) || Promise.resolve();
+  let release = () => {};
+  const current = new Promise((resolve) => { release = () => resolve(undefined); });
+  const chain = previous.then(() => current, () => current);
+  initLocks.set(lockKey, chain);
+  await previous.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (initLocks.get(lockKey) === chain) {
+      initLocks.delete(lockKey);
+    }
+  }
+}
+
+export async function getExistingToken(env, key) {
+  if (env?.[key]) return env[key];
+  const store = resolveStore(env);
+  if (!store) return null;
+  return store.getText(key);
+}
+
+export async function isSetupPending(env) {
+  if (env?.ADMIN_TOKEN || env?.AUTH_PROVIDER) return false;
+  const store = resolveStore(env);
+  if (!store) return false;
+  const existingToken = await store.getText("ADMIN_TOKEN");
+  if (existingToken) return false;
+  const existingSettings = await store.getJson("settings");
+  return !existingSettings;
+}
+
+export async function setInitialToken(env, key, value) {
+  if (env?.[key]) throw new Error(`${key} is already set via environment`);
+  const store = resolveStore(env);
+  if (!store) throw new Error("Settings store not configured");
+  const lockKey = env?.SETTINGS_STORE || env?.SETTINGS_KV || env?.SETTINGS_DB || env;
+  return withInitLock(lockKey, async () => {
+    const existing = await store.getText(key);
+    if (existing) throw new Error(`${key} is already initialized`);
+    const nextToken = value ? String(value) : generateToken();
+    await store.putText(key, nextToken);
+    return nextToken;
+  });
 }
 
 export async function getOrInitToken(env, key) {
