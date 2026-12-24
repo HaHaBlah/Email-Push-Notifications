@@ -22,7 +22,10 @@ export async function handleSettingsRoute(request, env) {
         status: 401,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store"
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Frame-Options": "DENY",
+          "X-Content-Type-Options": "nosniff"
         }
       });
     }
@@ -31,10 +34,14 @@ export async function handleSettingsRoute(request, env) {
   const tenant = auth.tenant;
 
   if (url.pathname === "/settings") {
-    if (request.method === "GET" && !request.headers.get("Accept")?.includes("application/json")) {
+    const acceptsJson = (request.headers.get("Accept") || "").toLowerCase().includes("application/json");
+    if (request.method === "GET" && !acceptsJson) {
       const headers = {
         "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store"
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff"
       };
       if (auth.tokenSource === "query" && auth.token) {
         headers["Set-Cookie"] = buildAdminSessionCookie(auth.token, request.url);
@@ -55,7 +62,7 @@ export async function handleSettingsRoute(request, env) {
           envPinnedIngest: Boolean(env?.INGEST_TOKEN),
           hasEnvPushover: Boolean(env?.PUSHOVER_APP_TOKEN && env?.PUSHOVER_USER_KEY)
         }
-      });
+      }, 200, { "Cache-Control": "no-store" });
     }
 
     if (request.method === "POST") {
@@ -78,7 +85,8 @@ export async function handleSettingsRoute(request, env) {
     return new Response(JSON.stringify(settings, null, 2), {
       headers: {
         "Content-Type": "application/json",
-        "Content-Disposition": "attachment; filename=\"email-triage-settings.json\""
+        "Content-Disposition": "attachment; filename=\"email-triage-settings.json\"",
+        "Cache-Control": "no-store"
       }
     });
   }
@@ -94,9 +102,10 @@ export async function handleSettingsRoute(request, env) {
     const key = body.key === "ADMIN_TOKEN" ? "ADMIN_TOKEN" : "INGEST_TOKEN";
     const envPinned = Boolean(env?.[key]);
     const nextToken = await rotateToken(env, key);
-    const extraHeaders = (key === "ADMIN_TOKEN" && !envPinned && auth.tokenSource === "cookie")
-      ? { "Set-Cookie": buildAdminSessionCookie(nextToken, request.url) }
-      : {};
+    const extraHeaders = { "Cache-Control": "no-store" };
+    if (key === "ADMIN_TOKEN" && !envPinned && auth.tokenSource === "cookie") {
+      extraHeaders["Set-Cookie"] = buildAdminSessionCookie(nextToken, request.url);
+    }
     return jsonResponse({ success: true, key, token: nextToken, envPinned }, 200, extraHeaders);
   }
 

@@ -141,13 +141,14 @@ export const settingsClientScript = `
   const updateUrlDisplays = () => {
     const token = getToken();
     const adminText = token
-      ? (window.location.origin + '/settings?token=' + token)
+      ? (window.location.origin + '/settings?token=' + encodeURIComponent(token))
       : (window.location.origin + '/settings');
     el('adminUrl').textContent = adminText;
     el('adminUrlNote').classList.toggle('hidden', Boolean(token));
     const ingestToken = metaState.ingestToken || '';
-    const ingestText = ingestToken ? (window.location.origin + '/inbound/email?token=' + ingestToken) : '(KV not configured)';
-    const msgText = ingestToken ? (window.location.origin + '/inbound/message?token=' + ingestToken) : '(KV not configured)';
+    const ingestFallback = metaState.ingestToken === null ? '(Hidden for current role)' : '(KV not configured)';
+    const ingestText = ingestToken ? (window.location.origin + '/inbound/email?token=' + encodeURIComponent(ingestToken)) : ingestFallback;
+    const msgText = ingestToken ? (window.location.origin + '/inbound/message?token=' + encodeURIComponent(ingestToken)) : ingestFallback;
     el('ingestUrl').textContent = ingestText;
     el('quickIngestUrl').textContent = ingestText;
     el('ingestMessageUrl').textContent = msgText;
@@ -284,44 +285,17 @@ export const settingsClientScript = `
     const params = new URLSearchParams(window.location.search);
     if (!params.get('welcome')) return;
     let welcomeTok = '';
-    try { welcomeTok = sessionStorage.getItem('et_welcome_token') || ''; } catch {}
+    try {
+      welcomeTok = sessionStorage.getItem('et_welcome_token') || '';
+      sessionStorage.removeItem('et_welcome_token');
+    } catch {}
     if (!welcomeTok) return;
-    el('adminToken').value = welcomeTok;
     el('welcomeAdminToken').textContent = welcomeTok;
-    el('welcomeAdminUrl').textContent = window.location.origin + '/settings?token=' + welcomeTok;
+    el('welcomeAdminUrl').textContent = window.location.origin + '/settings?token=' + encodeURIComponent(welcomeTok);
     el('welcomeBanner').classList.remove('hidden');
   };
 
-  const formatVerdict = (label, res) => {
-    const d = res.data;
-    if (!res.ok) {
-      const errText = d.error || d.message || String(res.status);
-      const tip = errText.includes('Workers AI binding (AI) is not configured')
-        ? '\\nTip: Running outside Cloudflare Workers? Open AI Configuration below and switch Provider to OpenAI / OpenRouter / Groq / Ollama / Anthropic / Gemini.'
-        : '';
-      return label + ' failed: ' + errText + tip;
-    }
-    const flags = [
-      d.priority !== undefined ? ('priority=' + d.priority) : '',
-      d.category_id ? ('category=' + d.category_id) : '',
-      d._meta?.suppressedByQuietHours ? 'suppressed=quiet_hours' : '',
-      d._meta?.suppressedByCooldown ? 'suppressed=cooldown' : '',
-      d._meta?.deduplicated ? 'deduplicated=true' : ''
-    ].filter(Boolean).join(', ');
-    const summaryLine = d._meta?.summarized === false ? 'Mode: Full message (summarize off)' : ('Summary: ' + d.summary);
-    return label + ': ' + (d.is_urgent ? 'URGENT' : 'Not urgent') + ' [' + d.account_type + '] via ' + (d._meta?.model || 'unknown') + ' (' + (d._meta?.durationMs ?? 0) + 'ms)' + (flags ? ' | ' + flags : '') + '\\nReason: ' + d.reason + '\\n' + summaryLine;
-  };
-
-  const buildTestMessagePayload = (dryRun) => ({
-    dryRun,
-    source: { kind: el('msgKind').value, provider: el('msgProvider').value.trim() || el('msgKind').value },
-    sender: el('msgSender').value.trim(),
-    conversation: { id: el('msgConvId').value.trim() || 'default', type: el('msgConvType').value, name: el('msgConvName').value.trim() },
-    signals: { mentionsMe: el('msgMention').checked, isReplyToMe: el('msgReply').checked, isSystemEvent: el('msgSystem').checked },
-    quotedMessage: el('msgQuoted').value.trim() || null,
-    bodyText: el('msgBody').value
-  });
-
+  bindPipelineTests();
   el('toggleAuthDrawer').onclick = () => el('authDrawer').classList.toggle('hidden');
   el('showSettings').onclick = () => loadAll(false);
   el('signOutBtn').onclick = async () => {
@@ -377,6 +351,8 @@ export const settingsClientScript = `
       metaState.envPinnedIngest = Boolean(res.data.envPinned);
       updateUrlDisplays();
       showResult('testResults', res.data.envPinned ? 'Store token rotated, but INGEST_TOKEN is env-pinned.' : 'Ingest token rotated.', !res.data.envPinned);
+    } else {
+      showResult('testResults', 'Rotate failed: ' + (res.data.error || res.status), false);
     }
   });
   el('addTarget').onclick = () => addQuickTarget(notifierSchemas[0]?.type || 'ntfy');
@@ -388,11 +364,24 @@ export const settingsClientScript = `
   });
   el('saveSettings').onclick = () => saveAllSettings(el('saveSettings'));
   el('stickySaveBtn').onclick = () => saveAllSettings(el('stickySaveBtn'));
-  el('exportSettings').onclick = () => {
-    const tok = getToken();
-    const q = tok ? ('?token=' + encodeURIComponent(tok)) : '';
-    window.open(window.location.origin + '/settings/export' + q, '_blank');
-  };
+  el('exportSettings').onclick = () => withButtonLoading(el('exportSettings'), 'Exporting...', async () => {
+    const token = getToken();
+    const headers = token ? { 'X-Admin-Token': token } : {};
+    const res = await fetch('/settings/export', { headers });
+    if (!res.ok) {
+      showResult('testResults', 'Export failed (' + res.status + ').', false);
+      return;
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = 'email-triage-settings.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+  });
   el('importSettings').onclick = () => el('importFileInput').click();
   el('importFileInput').onchange = () => {
     const file = el('importFileInput').files?.[0];
@@ -412,67 +401,6 @@ export const settingsClientScript = `
   el('resetSettings').onclick = () => withButtonLoading(el('resetSettings'), 'Resetting...', async () => {
     const res = await apiCall('/settings/reset', { method: 'POST', body: JSON.stringify({ keepTargets: true }) });
     if (res.ok) { populateSettings(res.data.settings); showResult('testResults', 'Reset rules & prompt to defaults (targets kept)', true); }
-  });
-  el('quickVerifyBtn').onclick = () => withButtonLoading(el('quickVerifyBtn'), 'Saving & testing...', async () => {
-    const saved = await saveAllSettings(null);
-    if (!saved) return;
-    const hasTargets = el('targetsContainer').querySelectorAll('.notification-target').length > 0 || Boolean(metaState.hasEnvPushover);
-    const endpoint = hasTargets ? '/test/inbound' : '/test/ai';
-    const body = { sender: 'ceo@company.com', to: 'you@company.com', subject: 'Re: Quick deploy test — approval needed', body: 'Please review and reply before 5pm today.' };
-    const res = await apiCall(endpoint, { method: 'POST', body: JSON.stringify(body) });
-    const box = el('quickVerifyResult');
-    box.innerHTML = '';
-    showResult('quickVerifyResult', formatVerdict(hasTargets ? 'Quick Test (AI + Push)' : 'Quick Test (AI Dry Run)', res), res.ok);
-    if (res.ok) markTested();
-  });
-
-  const presets = {
-    urgent: { sender: 'ceo@company.com', subject: 'Re: Contract approval needed by 5pm', body: 'Hi, please review and sign the attached contract before 5pm today.' },
-    newsletter: { sender: 'newsletter@shop.com', subject: '50% off weekend sale!', body: 'Click here to unsubscribe from promotional emails.' },
-    outage: { sender: 'alerts@monitoring.io', subject: 'CRITICAL: Production API down', body: 'Health checks failing for primary cluster.' }
-  };
-  document.querySelectorAll('[data-preset]').forEach((btn) => {
-    btn.onclick = () => {
-      const p = presets[btn.dataset.preset];
-      el('testSender').value = p.sender;
-      el('testSubject').value = p.subject;
-      el('testBody').value = p.body;
-    };
-  });
-  const msgPresets = {
-    chatOutage: { kind: 'chat', provider: 'telegram', convType: 'group', sender: '@oncall', convId: 'ops-warroom', convName: 'Ops War Room', mention: true, reply: false, system: false, quoted: 'Are payments failing?', body: 'prod db is down right now' },
-    groupNoise: { kind: 'chat', provider: 'telegram', convType: 'group', sender: '@bob', convId: 'random', convName: 'Random Chat', mention: false, reply: false, system: false, quoted: '', body: 'anyone want coffee?' },
-    eventAlert: { kind: 'event', provider: 'sentry', convType: 'broadcast', sender: 'sentry@ops', convId: 'api-errors', convName: 'API Errors', mention: false, reply: false, system: false, quoted: '', body: 'CRITICAL: 5xx spike exceeded threshold' }
-  };
-  document.querySelectorAll('[data-msg-preset]').forEach((btn) => {
-    btn.onclick = () => {
-      const p = msgPresets[btn.dataset.msgPreset];
-      el('msgKind').value = p.kind; el('msgProvider').value = p.provider; el('msgConvType').value = p.convType;
-      el('msgSender').value = p.sender; el('msgConvId').value = p.convId; el('msgConvName').value = p.convName;
-      el('msgMention').checked = p.mention; el('msgReply').checked = p.reply; el('msgSystem').checked = p.system;
-      el('msgQuoted').value = p.quoted; el('msgBody').value = p.body;
-    };
-  });
-
-  el('testAI').onclick = () => withButtonLoading(el('testAI'), 'Testing AI...', async () => {
-    const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
-    const res = await apiCall('/test/ai', { method: 'POST', body: JSON.stringify(body) });
-    showResult('testResults', formatVerdict('AI Dry Run', res), res.ok);
-    if (res.ok) markTested();
-  });
-  el('testInbound').onclick = () => withButtonLoading(el('testInbound'), 'Sending...', async () => {
-    const body = { sender: el('testSender').value, to: el('testTo').value, subject: el('testSubject').value, body: el('testBody').value };
-    const res = await apiCall('/test/inbound', { method: 'POST', body: JSON.stringify(body) });
-    showResult('testResults', formatVerdict('Full Inbound', res), res.ok);
-    if (res.ok) markTested();
-  });
-  el('testMessageDry').onclick = () => withButtonLoading(el('testMessageDry'), 'Testing...', async () => {
-    const res = await apiCall('/test/message', { method: 'POST', body: JSON.stringify(buildTestMessagePayload(true)) });
-    showResult('testResults', formatVerdict('Message Dry Run', res), res.ok);
-  });
-  el('testMessageFull').onclick = () => withButtonLoading(el('testMessageFull'), 'Sending...', async () => {
-    const res = await apiCall('/test/message', { method: 'POST', body: JSON.stringify(buildTestMessagePayload(false)) });
-    showResult('testResults', formatVerdict('Message Full Pipeline', res), res.ok);
   });
 
   const onAreaMutation = (e) => {
@@ -496,6 +424,8 @@ export const settingsClientScript = `
   if (initialToken) el('adminToken').value = initialToken;
   loadAll(true).then((loaded) => {
     if (loaded && initialToken) {
+      el('adminToken').value = '';
+      updateUrlDisplays();
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('token');
       window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);

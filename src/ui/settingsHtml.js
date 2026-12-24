@@ -2,6 +2,7 @@ import { settingsStyles } from "./styles.js";
 import { settingsUiHelpers } from "./uiHelpers.js";
 import { settingsTargetScript } from "./targetScript.js";
 import { settingsProfileScript } from "./profileScript.js";
+import { settingsTestPipelineScript } from "./testPipelineScript.js";
 import { settingsClientScript } from "./clientScript.js";
 
 export const settingsHtml = `<!DOCTYPE html>
@@ -285,6 +286,7 @@ export const settingsHtml = `<!DOCTYPE html>
   <script>${settingsUiHelpers}
 ${settingsTargetScript}
 ${settingsProfileScript}
+${settingsTestPipelineScript}
 ${settingsClientScript}</script>
 </body>
 </html>`;

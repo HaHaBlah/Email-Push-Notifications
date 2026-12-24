@@ -175,13 +175,13 @@ export function spawnWrangler(wranglerCmd, args, { cwd, env = {}, stdin, inherit
 export function formatNextSteps({ workerUrl, workerName, tokens = {}, dryRun = false, skipSecrets = false } = {}) {
   if (dryRun) return "Dry run succeeded. No Worker changes or secrets were uploaded.";
   const baseUrl = workerUrl || `https://${workerName || "<worker>"}.<your-subdomain>.workers.dev`;
-  const adminToken = tokens.ADMIN_TOKEN?.value || "<YOUR_EXISTING_ADMIN_TOKEN>";
-  const ingestToken = tokens.INGEST_TOKEN?.value || "<YOUR_EXISTING_INGEST_TOKEN>";
+  const adminToken = tokens.ADMIN_TOKEN?.value ? encodeURIComponent(tokens.ADMIN_TOKEN.value) : "<YOUR_EXISTING_ADMIN_TOKEN>";
+  const ingestToken = tokens.INGEST_TOKEN?.value ? encodeURIComponent(tokens.INGEST_TOKEN.value) : "<YOUR_EXISTING_INGEST_TOKEN>";
   const preserved = tokens.ADMIN_TOKEN?.status === "preserved" || tokens.INGEST_TOKEN?.status === "preserved";
   const note = skipSecrets
     ? "\nSecrets skipped (--skip-secrets). Ensure ADMIN_TOKEN and INGEST_TOKEN are configured."
     : (preserved ? "\nExisting secrets preserved; re-run with --rotate-tokens to regenerate." : "");
-  return `\nDeploy complete!\nWorker URL: ${baseUrl}\nSettings UI: ${baseUrl}/settings?token=${adminToken}\nWebhook Ingest URL: ${baseUrl}/inbound/email?token=${ingestToken} (also visible inside /settings)${note}\n\nNext steps:\n1. Open and bookmark the Settings UI URL.\n2. Pick a push channel (ntfy, Pushover, Telegram, Discord, Slack, etc.), click Test, and save your settings.\n3. Run a quick email test, then connect CloudMailin/Resend Inbound or Cloudflare Email Routing.`;
+  return `\nDeploy complete!\nWorker URL: ${baseUrl}\nSettings UI: ${baseUrl}/settings?token=${adminToken}\nWebhook Ingest URL: ${baseUrl}/inbound/email?token=${ingestToken} (also visible inside /settings; prefer X-Ingest-Token header where supported)\nNote: printed URLs contain plaintext tokens — keep terminal/CI logs private.${note}\n\nNext steps:\n1. Open and bookmark the Settings UI URL.\n2. Pick a push channel (ntfy, Pushover, Telegram, Discord, Slack, etc.), click Test, and save your settings.\n3. Run a quick email test, then connect CloudMailin/Resend Inbound or Cloudflare Email Routing.`;
 }
 
 async function ensureCloudflareAuth(run, wranglerCmd, cwd, env, log) {

@@ -10,8 +10,9 @@ All HTTP routes execute via `handleRequest` in [`src/app.js`](../src/app.js) ide
 1. Query parameter: `?token=<TOKEN>`
 2. Bearer header: `Authorization: Bearer <TOKEN>`
 3. Custom header: `X-Admin-Token: <ADMIN_TOKEN>` (for `/settings*`, `/test/*`) or `X-Ingest-Token: <INGEST_TOKEN>` (for `/inbound/email`, `/inbound/message`)
+4. `HttpOnly` session cookie: `et_admin_token` (**admin/diagnostic routes only** — never accepted on `/inbound/email` or `/inbound/message`). Cookie-authenticated non-`GET`/`HEAD` requests require a matching same-origin `Origin` or `Sec-Fetch-Site: same-origin` header (`403 Forbidden` otherwise).
 
-When unset in environment variables/secrets, `getOrInitToken()` generates a UUID on first request and persists it in `SETTINGS_KV` / `SETTINGS_STORE`. When `env.ADMIN_TOKEN` or `env.INGEST_TOKEN` is set, `getOrInitToken()` returns the env value first.
+Tokens are compared with `constantTimeEqual()` against `getExistingToken()` (unauthenticated reads never silently mutate the store). When `env.ADMIN_TOKEN` or `env.INGEST_TOKEN` is unset, tokens are initialized explicitly via first-run `POST /setup/init` or `getOrInitToken()` (when reading `INGEST_TOKEN` from authenticated `/settings`). When `env.ADMIN_TOKEN` or `env.INGEST_TOKEN` is set, it always takes precedence over store-persisted tokens.
 
 When a pluggable `env.AUTH_PROVIDER` (`createRbacAuthProvider` in `src/core/auth-provider.js`) is attached, `authorizeRequest()` delegates authentication, returns `401 Unauthorized` when unauthenticated or `403 Forbidden` when role requirements fail (e.g., `org_admin` required on `/settings/rotate-token`), and pins tenant isolation strictly to the authenticated `auth.tenant` (ignoring untrusted `payload.tenant` hints on `POST /inbound/message`).
 
@@ -23,7 +24,10 @@ When a pluggable `env.AUTH_PROVIDER` (`createRbacAuthProvider` in `src/core/auth
 
 | Method | Path | Response |
 |--------|------|----------|
-| `GET` | `/` (or unmatched paths) | Plain-text health check (`Email triage worker is active.`) |
+| `GET` | `/` | Plain-text health check (`Email triage worker is active.`) for API/non-HTML clients; when `Accept` prefers `text/html`, redirects `302 /settings` if authenticated, else renders the first-run **Setup** page (`isSetupPending()`) or **Sign In** page |
+| `POST` | `/setup/init` | One-time workspace claim (only when `isSetupPending()` is true — no `env.ADMIN_TOKEN`, no `env.AUTH_PROVIDER`, no stored `ADMIN_TOKEN` or `settings`; otherwise `403`). Rejects cross-origin `Origin` / `Sec-Fetch-Site` headers (`403`) while allowing headerless non-browser calls. Accepts optional `{ "adminToken": "..." }` (min 8 chars), initializes `ADMIN_TOKEN` + `INGEST_TOKEN`, sets `HttpOnly; SameSite=Strict` cookie (`Secure` on HTTPS), and returns `{ "success": true, "adminToken": "...", "redirectUrl": "/settings?welcome=1" }` |
+| `POST` | `/setup/login` | Rejects cross-origin browser headers (`403`). Verifies `{ "token": "..." }` against `ADMIN_TOKEN` via `constantTimeEqual()`, sets `HttpOnly; SameSite=Strict` cookie, and returns `{ "success": true, "redirectUrl": "/settings" }` (`401` on invalid token) |
+| `POST` | `/setup/logout` | Rejects cross-origin browser headers (`403`). Clears `et_admin_token` cookie and returns `{ "success": true }` |
 | `GET` | `/providers` | `{ providers: [...] }` metadata from `PROVIDER_CATALOG` (includes `kind: "llm" | "decision"` and `local-decision`) |
 | `GET` | `/notifiers` | `{ notifiers: [...] }` channel schemas and field definitions from `NOTIFIER_REGISTRY` (12 channels incl. `local-mobile`, `apns`, `fcm`) |
 
@@ -70,12 +74,12 @@ All `/settings*` routes require `ADMIN_TOKEN` (or `env.AUTH_PROVIDER`, returning
 
 | Method | Path | Behavior |
 |--------|------|----------|
-| `GET` | `/settings` | Serves the HTML **single-page harness** by default, or `{ ...settings, _meta: { ingestToken, tenant } }` when `Accept` includes `application/json` |
+| `GET` | `/settings` | Serves the HTML settings app by default (upgrading `?token=` auth to an `HttpOnly` cookie), or `{ ...settings, _meta: { ingestToken, tenant, envPinnedAdmin, envPinnedIngest, hasEnvPushover } }` when `Accept` includes `application/json`. Unauthenticated browser HTML requests return `401` with the setup/sign-in HTML page (no secrets); non-HTML requests return `401 Unauthorized` |
 | `POST` | `/settings` | Partial merge update (normalizing `rules`, `cascade`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering; strips forbidden vault keys); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
 | `GET` | `/settings/export` | Downloads settings JSON (`Content-Disposition: attachment; filename="email-triage-settings.json"`) |
 | `POST` | `/settings/import` | Merges and saves exported settings JSON; returns `200` `{ "success": true, "settings": ... }` |
 | `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS` (`{ "keepTargets": true }` preserves `notificationTargets`); returns `200` `{ "success": true, "settings": ... }` |
-| `POST` | `/settings/rotate-token` | Rotates `"INGEST_TOKEN"` (default) or `"ADMIN_TOKEN"` (`{ "key": "ADMIN_TOKEN" }`) in the store; returns `200` `{ "success": true, "key": "...", "token": "..." }`. Rotate env/secret-pinned tokens via `npx wrangler secret put`. |
+| `POST` | `/settings/rotate-token` | Rotates `"INGEST_TOKEN"` (default) or `"ADMIN_TOKEN"` (`{ "key": "ADMIN_TOKEN" }`) in the store (refreshing the `HttpOnly` cookie when rotating non-env-pinned `ADMIN_TOKEN` from a cookie session); returns `200` `{ "success": true, "key": "...", "token": "...", "envPinned": false }`. Rotate env/secret-pinned tokens via `npx wrangler secret put`. |
 
 ---
 

@@ -197,6 +197,15 @@ test("runQuickDeploy supports --help, --dry-run, and --skip-secrets without unin
   });
   assert.deepEqual(dryCalls, [{ args: ["deploy", "--dry-run"], inherit: false }]);
   assert.equal(dryLogs[0], formatNextSteps({ dryRun: true }));
+  const encodedNext = formatNextSteps({
+    workerUrl: "https://w.sub.workers.dev",
+    tokens: {
+      ADMIN_TOKEN: { value: "adm&1#2+3", status: "provided" },
+      INGEST_TOKEN: { value: "ing&4#5+6", status: "provided" }
+    }
+  });
+  assert.ok(encodedNext.includes("?token=adm%261%232%2B3"));
+  assert.ok(encodedNext.includes("?token=ing%264%235%2B6"));
 
   const skipCalls = [];
   await runQuickDeploy(["--skip-secrets"], {

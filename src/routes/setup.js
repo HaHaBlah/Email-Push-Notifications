@@ -16,6 +16,9 @@ function htmlResponse(html, status = 200, extraHeaders = {}) {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
       ...extraHeaders
     }
   });
@@ -61,7 +64,11 @@ export async function handleSetupRoute(request, env) {
     } catch {
       return jsonResponse({ error: "Workspace is already initialized. Please sign in." }, 403);
     }
-    await getOrInitToken(env, "INGEST_TOKEN");
+    try {
+      await getOrInitToken(env, "INGEST_TOKEN");
+    } catch {
+      void 0;
+    }
     return jsonResponse(
       { success: true, adminToken, redirectUrl: "/settings?welcome=1" },
       200,

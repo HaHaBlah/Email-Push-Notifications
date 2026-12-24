@@ -87,9 +87,15 @@ test("settings UI scopes target and category selectors, guards _meta on reset, a
     "getBrowserTimezoneOffset",
     "X-Admin-Token",
     "isKnownPreset",
-    "adminUrlNote"
+    "adminUrlNote",
+    "didDispatchFail",
+    "URL.createObjectURL",
+    "candidate.protocol === 'http:' || candidate.protocol === 'https:'",
+    "sessionStorage.removeItem('et_welcome_token')",
+    "encodeURIComponent(welcomeTok)"
   ]) {
     assert.ok(html.includes(uxMarker), `Missing UX marker: ${uxMarker}`);
   }
   assert.ok(!html.includes("(signed in via HttpOnly cookie)"));
+  assert.ok(!html.includes("window.open("));
 });

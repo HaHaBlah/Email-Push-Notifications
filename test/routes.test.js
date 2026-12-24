@@ -332,4 +332,57 @@ test("first-run setup, cookie login/logout, CSRF checks, and webhook cookie reje
   }), env);
   assert.equal(queryCookieRes.status, 200);
   assert.ok((queryCookieRes.headers.get("Set-Cookie") || "").includes("HttpOnly"));
+  assert.equal(queryCookieRes.headers.get("Referrer-Policy"), "no-referrer");
+  assert.equal(queryCookieRes.headers.get("X-Frame-Options"), "DENY");
+  assert.equal(queryCookieRes.headers.get("Cache-Control"), "no-store");
+
+  const authProviderInit = await handleRequest(new Request("https://ex.com/setup/init", {
+    method: "POST",
+    headers: { Origin: "https://ex.com", "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  }), { SETTINGS_STORE: createMemoryStore(), AUTH_PROVIDER: { id: "rbac", authenticate: async () => ({ authenticated: false, status: 401 }) } });
+  assert.equal(authProviderInit.status, 403);
+
+  const crossOriginLogin = await handleRequest(new Request("https://ex.com/setup/login", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: JSON.stringify({ token: rotatedJson.token })
+  }), env);
+  assert.equal(crossOriginLogin.status, 403);
+
+  const crossOriginLogout = await handleRequest(new Request("https://ex.com/setup/logout", {
+    method: "POST",
+    headers: { "Sec-Fetch-Site": "cross-site" }
+  }), env);
+  assert.equal(crossOriginLogout.status, 403);
+
+  const crossSiteCookiePost = await handleRequest(new Request("https://ex.com/settings", {
+    method: "POST",
+    headers: {
+      Origin: "https://ex.com",
+      "Sec-Fetch-Site": "cross-site",
+      Cookie: `et_admin_token=${encodeURIComponent(rotatedJson.token)}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ sensitivity: "low" })
+  }), env);
+  assert.equal(crossSiteCookiePost.status, 403);
+
+  const raceStore = createMemoryStore();
+  const raceEnv = { SETTINGS_STORE: raceStore };
+  const [rA, rB] = await Promise.all([
+    handleRequest(new Request("https://ex.com/setup/init", {
+      method: "POST",
+      headers: { Origin: "https://ex.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ adminToken: "first&token+1#abc" })
+    }), raceEnv),
+    handleRequest(new Request("https://ex.com/setup/init", {
+      method: "POST",
+      headers: { Origin: "https://ex.com", "Content-Type": "application/json" },
+      body: JSON.stringify({ adminToken: "second&token+2#def" })
+    }), raceEnv)
+  ]);
+  assert.deepEqual([rA.status, rB.status].sort(), [200, 403]);
+  const winnerData = await (rA.status === 200 ? rA : rB).json();
+  assert.equal(await raceStore.getText("ADMIN_TOKEN"), winnerData.adminToken);
 });

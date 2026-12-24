@@ -68,13 +68,25 @@ export const settingsTargetScript = `
       return;
     }
     const link = server + '/' + encodeURIComponent(topic);
+    let parsedUrl = null;
+    try {
+      const candidate = new URL(link);
+      if (candidate.protocol === 'http:' || candidate.protocol === 'https:') parsedUrl = candidate;
+    } catch {
+      parsedUrl = null;
+    }
     previewEl.innerHTML = '';
+    if (!parsedUrl) {
+      previewEl.textContent = 'Enter a valid http:// or https:// Server URL to preview subscribe link.';
+      previewEl.classList.remove('hidden');
+      return;
+    }
     previewEl.appendChild(document.createTextNode('Subscribe URL: '));
     const anchor = document.createElement('a');
-    anchor.href = link;
+    anchor.href = parsedUrl.toString();
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
-    anchor.textContent = link;
+    anchor.textContent = parsedUrl.toString();
     previewEl.appendChild(anchor);
     previewEl.classList.remove('hidden');
   };
