@@ -4,7 +4,7 @@
 
 1. Fork the repo and create a single-purpose branch off `main` (e.g., `feat/signal-notifier`, `fix/mime-decode`).
 2. Write clear, imperative commit summaries and keep unrelated refactors out of feature/fix PRs.
-3. Run `npm run check` locally until **green** (CI runs the same gate on Node 22 via [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+3. Run `npm run check` locally until **green** (CI runs [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): the `test` job on Ubuntu/Node 22 with separate `npm run lint`, `npm run typecheck`, `npm test`, and `wrangler deploy --dry-run` steps for `wrangler.jsonc` and `wrangler.do.jsonc`, plus parallel `node-compat`, `deno`, and `docker` jobs).
 4. Fill out [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) with the change summary, **risk tier** from [`REVIEW.md#risk-tiers`](../REVIEW.md#risk-tiers), **evidence packet**, and (for Tier 2 paths) a rollback plan.
 5. Follow [`docs/CODE_REVIEW.md`](./CODE_REVIEW.md) and use [Conventional Comments](https://conventionalcomments.org/) during review.
 
