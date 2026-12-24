@@ -1,14 +1,87 @@
 name: CI
+
 on: [push, pull_request]
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npm run check
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Bundle Cloudflare Worker (default)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_HIDE_BANNER: "true"
+        run: npx --no-install wrangler deploy --dry-run --config wrangler.jsonc
+      - name: Bundle Cloudflare Worker (Durable Objects)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_HIDE_BANNER: "true"
+        run: npx --no-install wrangler deploy --dry-run --config wrangler.do.jsonc
+
+  node-compat:
+    name: Node Compatibility (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node-version: 24
+          - os: windows-latest
+            node-version: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Unit tests
+        run: npm test
+
+  deno:
+    name: Deno Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check Deno entrypoint
+        run: deno task check
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build --tag outlook-email-pushover:ci .
+      - name: Smoke-test container image
+        run: |
+          docker run --rm outlook-email-pushover:ci node --check scripts/start-server.js
+          docker run --rm outlook-email-pushover:ci node --input-type=module -e "import { startNodeServer } from './src/server.js'; import { createNodeSqliteStore } from './src/runtimes/sqlite-store.js'; if (typeof startNodeServer !== 'function' || typeof createNodeSqliteStore !== 'function') process.exit(1); const s = await createNodeSqliteStore(':memory:'); s.close(); console.log('container smoke ok');"

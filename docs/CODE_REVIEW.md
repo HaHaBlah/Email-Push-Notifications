@@ -29,7 +29,7 @@ flowchart LR
     L3 --> MERGE["Merge to main"]
 ```
 
-- **Layer 1 — Deterministic Gates (`npm run check`):** Enforced locally and on every push/PR by [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`npm run lint`, `npm run typecheck`, `npm test`).
+- **Layer 1 — Deterministic Gates (`npm run check`):** Enforced locally via `npm run check` and on every push/PR by [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), which runs the primary `test` job on Ubuntu/Node 22 in separate steps (`npm run lint`, `npm run typecheck`, `npm test`, and `wrangler deploy --dry-run` for `wrangler.jsonc` and `wrangler.do.jsonc`) alongside parallel `node-compat` (Ubuntu Node 24 + Windows Node 22 with `npm ci --omit=dev` and `npm test`), `deno` (`deno task check`), and `docker` (`docker build` + container smoke check) jobs.
 - **Layer 2 — Clean-Context Review ([`REVIEW.md`](../REVIEW.md)):** Independent read-only pass verifying auth/secret boundaries, **portable core**, pipeline invariants, and doc sync in [`REVIEW.md#invariants`](../REVIEW.md#invariants).
 - **Layer 3 — Human Review:** Maintainers inspect the author's **evidence packet**, verify **risk tier**, and judge design/schema trade-offs.
 
