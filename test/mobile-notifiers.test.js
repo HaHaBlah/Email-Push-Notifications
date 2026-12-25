@@ -1,7 +1,6 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { sendNtfy, sendBark, sendTelegram, sendLocalMobile, sendApns, sendFcm, listNotifierSchemas } from "../src/notifiers/index.js";
-import { normalizeAndroidNotification } from "../src/connectors/events/android-notification.js";
 
 const realFetch = globalThis.fetch;
 let fetchCalls;
@@ -58,23 +57,4 @@ test("local-mobile, apns, and fcm channels register and format grouping/silent w
   await sendFcm({ projectId: "proj", deviceToken: "ftok2", accessToken: "at", silent: "false" }, { title: "Prod", message: "Real" });
   assert.equal(JSON.parse(fetchCalls[3].init.body).message.android.priority, "HIGH");
   assert.ok(JSON.parse(fetchCalls[3].init.body).message.notification);
-});
-
-test("normalizeAndroidNotification maps Discord, WhatsApp, SMS MessagingStyle and filters ongoing alerts", () => {
-  assert.equal(normalizeAndroidNotification({ packageName: "com.discord", isOngoing: true, text: "call" }), null);
-
-  const wa = normalizeAndroidNotification({
-    packageName: "com.whatsapp",
-    conversationTitle: "Family",
-    isGroupConversation: true,
-    messages: [{ sender: "Mom", text: "call me" }, { sender: "Dad", text: "urgent @me" }],
-    postTime: 1700000000000
-  }, { myName: "@me" });
-  assert.equal(wa.source.kind, "notification");
-  assert.equal(wa.source.provider, "whatsapp_android");
-  assert.equal(wa.signals.mentionsMe, true);
-  assert.ok(wa.bodyText.includes("Dad: urgent @me"));
-
-  const sms = normalizeAndroidNotification({ packageName: "com.google.android.apps.messaging", title: "+15551234", text: "Code 1234" });
-  assert.equal(sms.source.provider, "sms_android");
 });

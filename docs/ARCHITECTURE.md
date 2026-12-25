@@ -50,7 +50,7 @@ flowchart TD
 | `src/core/stores/sql.js` | Portable SQL/D1/SQLite/Postgres `StateStore` adapter (`createSqlStore`) |
 | `src/core/stores/persistent-buffer.js` | `StateStore`-backed `ConversationBuffer` adapter (`createPersistentConversationBuffer`) |
 | `src/core/inbound-message.js` | Multi-source webhook normalizer (`normalizeInboundMessagePayload`) for `POST /inbound/message` and `POST /test/message` |
-| `src/connectors/` | `CONNECTOR_CATALOG`, `base.js` (`createConnectorRunner`, `createWebhookRelay`, `createConnectorHealth`), `oauth.js`, `crypto-utils.js`, email (`ms-graph`, `gmail`, `jmap`, `imap`), chat (`telegram-mtproto`, `slack`, `discord`, `whatsapp`, `teams`, `telegram-bot`, `matrix`), and events (`ops-webhook`, `android-notification`) |
+| `src/connectors/` | `CONNECTOR_CATALOG`, `base.js` (`createConnectorRunner`, `createWebhookRelay`, `createConnectorHealth`), `oauth.js`, `crypto-utils.js`, email (`ms-graph`, `gmail`, `jmap`, `imap`), chat (`telegram-mtproto`, `slack`, `discord`, `whatsapp`, `teams`, `telegram-bot`, `matrix`), and events (`ops-webhook`) |
 | `src/runtimes/node-imap-transport.js` | Node `node:net`/`node:tls` socket transport for IMAP/IDLE (`createNodeImapTransport`) |
 | `src/runtimes/sqlite-store.js` | Node `node:sqlite` wrapper (`createNodeSqliteStore`) |
 | `src/runtimes/cloudflare-do-buffer.js` | Optional Cloudflare Durable Object buffer (`ConversationBufferDO`, `createDurableObjectBufferClass`, `createDurableObjectBufferClient`) |

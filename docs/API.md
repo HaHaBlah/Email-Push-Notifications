@@ -52,11 +52,11 @@ Ingests an incoming email, runs pre-rules/AI triage (with `DedupeStore` when `Me
   - `500 Internal Server Error`: `{ "error": "Email processing failed", "details": "..." }` (also invokes `notifyFailure()` if `notifyOnError !== false`)
 
 ### `POST /inbound/message`
-Ingests a canonical `MessageEnvelope` or shorthand JSON payload (Apple Shortcuts, Android Tasker, n8n, Zapier, external chat relays), applies `DedupeStore`, routes chat bursts to `CONVERSATION_BUFFER_DO` / `CONVERSATION_BUFFER` when bound, and dispatches urgent alerts.
+Ingests a canonical `MessageEnvelope` (`email | chat | event | notification`) or shorthand JSON payload (n8n, Zapier, Apple Shortcuts, Home Assistant, official or custom webhook relays), applies `DedupeStore`, routes chat bursts to `CONVERSATION_BUFFER_DO` / `CONVERSATION_BUFFER` when bound, and dispatches urgent alerts.
 
 - **Auth:** `INGEST_TOKEN` (`?token=`, `Bearer`, or `X-Ingest-Token`)
 - **Size limit:** `MAX_INBOUND_BYTES` (default `524288` bytes; returns `413` if exceeded)
-- **Accepted payloads:** Canonical `MessageEnvelope` (or `{ "envelope": ... }`) or shorthand fields (`source`, `provider`, `app`, `channel`, `conversation`, `conversationId`, `conversationName`, `conversationType`, `sender`/`from`, `subject`/`title`, `bodyText`/`body`/`text`/`message`, `signals`, `quotedMessage`, `messageId`, `eventType`, `batchMode`, `attachmentsMeta`).
+- **Accepted payloads:** Canonical `MessageEnvelope` (or `{ "envelope": ... }`) or shorthand fields (`source`, `provider`, `app`, `appName`, `sourceName`, `channel`, `conversation`, `conversationId`, `conversationName`, `conversationType`, `sender`/`from`, `subject`/`title`, `bodyText`/`body`/`text`/`message`, `signals`, `quotedMessage`, `messageId`, `eventType`, `batchMode`, `attachmentsMeta`).
 - **Responses:**
   - `200 OK`: `{ "status": "processed", "triage": { ...TriageResult } }` (immediate mode) or `{ "status": "buffered" | "dropped" | "ignored" | "flushed", ... }` (buffered mode)
   - `400 Bad Request`: Invalid JSON or missing content (`text`/`body`/`subject`/`attachmentsMeta`)

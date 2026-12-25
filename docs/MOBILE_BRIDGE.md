@@ -1,18 +1,16 @@
-# Mobile SDK & Android Notification Bridge Guide
+# Mobile Runtime SDK Bridge Guide
 
 Integrates **outlook-email-pushover** into native iOS and Android companion apps (housed in a separate mobile repository per [`docs/TARGET_ARCHITECTURE.md#repository--packaging-strategy`](./TARGET_ARCHITECTURE.md#repository--packaging-strategy)) using the portable core (`outlook-email-pushover/core`, `/providers`, `/notifiers`, `/connectors`).
 
 ---
 
-## 1. Android `NotificationListenerService` Ingest Bridge
+## 1. Supported Mobile Ingest Architecture
 
-Zero-API on-device triage for **Discord, WhatsApp, SMS, Signal, Slack, Teams, Telegram**, and any Android app without requiring chat platform bot tokens or reverse-engineered Web sessions:
+Mobile apps ingest messages exclusively through official APIs and standard protocols:
 
-1. Extend `NotificationListenerService` in Kotlin and listen to `onNotificationPosted(sbn: StatusBarNotification)`.
-2. Extract `packageName`, `key`, `postTime`, `extras.getString("android.title")`, `extras.getCharSequence("android.text")`, `extras.getCharSequence("android.bigText")`, `conversationTitle`, `isGroupConversation`, `isOngoing`, `category`, and optional `MessagingStyle` `messages[]`.
-3. Pass the JSON event into `normalizeAndroidNotification(event, { myName })` (`src/connectors/events/android-notification.js`) — it drops ongoing/group-summary/empty alerts and produces a canonical `MessageEnvelope` (`source.kind: "notification"`).
-4. **On-device triage (recommended for privacy):** Call `triageEnvelope(envelope, env, { settings, conversationBuffer, decisionInvoker })` locally inside your JS runtime (React Native / Hermes / Capacitor).
-5. **Relay mode (optional):** Forward the envelope via `createWebhookRelay({ ingestUrl, ingestToken })` to your self-deployed `POST /inbound/message`.
+1. **On-device direct sync (recommended for privacy):** Sync email (`MS Graph`, `Gmail`, `JMAP`, `IMAP/IDLE`) and official chat (`Telegram MTProto`, native `Matrix`) inside `BGAppRefreshTask` (iOS) or `WorkManager` (Android), persisting pending bursts with `createPersistentConversationBuffer` backed by SQLite so tokens and message contents stay on the device.
+2. **Stateless silent-push wakeup relay:** Trigger background sync with silent APNs (`sendApns` with `silent: true`) or silent FCM (`sendFcm` with `silent: true`) metadata pings instead of polling continuously.
+3. **Extensibility & scope:** The mobile runtime bridge maps all generic core ports (`StateStore`, `ConversationBuffer`, `SecretVault`, `ModelProvider`, `NotificationChannel`, `triageEnvelope`) so any compliant source adapter plugs in cleanly without changing core. Built-in and planned mobile ingest excludes OS notification reading/scraping (e.g., Android `NotificationListenerService` or notification-forwarding relays) and ToS-breaking unofficial bridges or user-token self-bots.
 
 > **Doze & battery notes:** Android throttles background timers under Doze. Persist pending bursts with `createPersistentConversationBuffer` backed by SQLite, and schedule deferred flushes via `WorkManager` (`setExpedited` / `OneTimeWorkRequest`).
 
@@ -41,5 +39,3 @@ Pass `groupKey` / `conversationId` in triage payloads so repeated alerts for one
 - **`apns`:** Sets `apns-collapse-id` header and `aps["thread-id"]` (`content-available: 1` when silent).
 - **`fcm`:** Sets `android.collapse_key`, `android.notification.tag`, and APNs headers (`content-available: 1` when silent).
 - **External push:** `ntfy` emits `X-Sequence-ID`, `bark` defaults `group`, and `telegram` calls `editMessageText` when `replaceMessageId` is supplied.
-
-> **iOS platform note:** iOS forbids cross-app notification reading (`NotificationListenerService` equivalent). On iOS, use Apple Shortcuts → `POST /inbound/message`, Telegram MTProto, Matrix bridges, or direct email connectors (`JMAP` / `MS Graph` / `Gmail`).

@@ -7,7 +7,7 @@ function createValidationError(message) {
 function inferSourceKind(raw) {
   const explicit = String(raw.source?.kind || raw.kind || "").toLowerCase();
   if (VALID_SOURCE_KINDS.has(explicit)) return explicit;
-  if (raw.app || raw.packageName || raw.appName) return "notification";
+  if (raw.app || raw.appName) return "notification";
   if (
     raw.conversation
     || raw.conversationId
@@ -24,7 +24,7 @@ function inferSourceKind(raw) {
 }
 
 function inferProvider(raw, kind) {
-  const explicit = raw.source?.provider || raw.provider || raw.app || raw.appName || raw.packageName || raw.platform;
+  const explicit = raw.source?.provider || raw.provider || raw.app || raw.appName || raw.platform || raw.sourceName;
   return String(explicit || kind).trim() || kind;
 }
 

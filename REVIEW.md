@@ -35,7 +35,7 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
   - `dispatchNotifications()` uses `Promise.allSettled()` so one failing target stays isolated from other targets.
   - Unhandled errors in `worker.email()` and `POST /inbound/email` call `notifyFailure()` inside a secondary `try/catch` so alerting errors preserve the root error.
 - **Offline tests:** Tests run 100% **offline** (**synthetic** emails, `createMemoryStore()`, mocked `fetch` / `env.AI`).
-- **Self-deploy scope:** Allow self-deploy features whose developer cost stays flat as users grow (see `AGENTS.md`). Flag only changes that add per-user developer cost or remove documented user-side risk warnings.
+- **Self-deploy & official-API scope:** Allow self-deploy features whose developer cost stays flat as users grow using official APIs and standard protocols only (see `AGENTS.md`). Flag built-in changes that add per-user developer cost, ToS-breaking or reverse-engineered connectors (e.g., Discord user-token self-bots, unofficial WhatsApp Web/Linked-Device bridges), or OS notification-reading/scraping ingest (e.g., Android `NotificationListenerService`). Preserve the source-agnostic hexagonal ports (`MessageEnvelope` incl. generic `"notification"`, `MessageSource`, `createConnectorRunner`, `createWebhookRelay`, `POST /inbound/message`, `ConversationBuffer`, `PromptProfile`, lifecycle hooks, and mobile SDK ports) for easy integration of official or external sources.
 - **Doc sync:** Changes to modules, routes, env vars, bindings, providers, notifiers, or pipeline stages update `docs/ARCHITECTURE.md` (and `docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`, `docs/PLAN.md` where triggered) in the same commit/PR.
 
 ## CI-Owned Checks

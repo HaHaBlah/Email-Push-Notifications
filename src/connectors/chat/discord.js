@@ -34,22 +34,6 @@ export function normalizeDiscordMessage(msg, options = {}) {
   }, { maxBodyLength: options.maxBodyLength });
 }
 
-export function normalizeDiscordRelayPayload(payload, options = {}) {
-  return normalizeEnvelope({
-    messageId: payload?.messageId || "",
-    source: { kind: payload?.sourceKind === "notification" ? "notification" : "chat", provider: payload?.bridge === "android" ? "discord_android" : "discord_relay" },
-    accountId: options.accountId || payload?.accountId || "default",
-    conversation: {
-      id: String(payload?.channelId || payload?.conversationId || "default"),
-      type: payload?.isDm ? "dm" : "channel",
-      name: String(payload?.channelName || payload?.guildName || payload?.title || "")
-    },
-    sender: payload?.sender || payload?.author || "",
-    bodyText: String(payload?.text || payload?.content || payload?.body || ""),
-    signals: { isDirectMessage: Boolean(payload?.isDm), mentionsMe: Boolean(payload?.mentionsMe), isReplyToMe: Boolean(payload?.isReplyToMe) }
-  }, { maxBodyLength: options.maxBodyLength });
-}
-
 export function createDiscordBotConnector(options = {}) {
   const {
     botToken,
