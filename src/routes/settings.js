@@ -5,6 +5,26 @@ import { settingsHtml } from "../ui/settingsHtml.js";
 import { renderSetupHtml } from "../ui/setupHtml.js";
 import { authorizeRequest, buildAdminSessionCookie, jsonResponse, wantsHtml } from "./auth.js";
 
+const isPlainObject = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
+
+async function parseOptionalObjectBody(request) {
+  const body = await request.json().catch(() => null);
+  return isPlainObject(body) ? body : {};
+}
+
+async function parseRequiredObjectBody(request) {
+  let raw;
+  try {
+    raw = await request.json();
+  } catch {
+    return { error: jsonResponse({ error: "Invalid JSON payload" }, 400) };
+  }
+  if (!isPlainObject(raw)) {
+    return { error: jsonResponse({ error: "Settings payload must be a JSON object" }, 400) };
+  }
+  return { data: raw };
+}
+
 export async function handleSettingsRoute(request, env) {
   const url = new URL(request.url);
   const requiredRoles = url.pathname === "/settings/rotate-token" ? ["org_admin"] : ["org_admin", "member"];
@@ -66,7 +86,9 @@ export async function handleSettingsRoute(request, env) {
     }
 
     if (request.method === "POST") {
-      const body = sanitizeSettingsForExport(await request.json());
+      const parsed = await parseRequiredObjectBody(request);
+      if (parsed.error) return parsed.error;
+      const body = sanitizeSettingsForExport(parsed.data);
       const saved = await saveSettings(env, body, tenant);
       return jsonResponse({ success: true, settings: sanitizeSettingsForExport(saved) });
     }
@@ -75,7 +97,7 @@ export async function handleSettingsRoute(request, env) {
   }
 
   if (url.pathname === "/settings/reset" && request.method === "POST") {
-    const body = await request.json().catch(() => ({}));
+    const body = await parseOptionalObjectBody(request);
     const settings = await resetSettings(env, { keepTargets: Boolean(body.keepTargets), tenant });
     return jsonResponse({ success: true, settings: sanitizeSettingsForExport(settings) });
   }
@@ -92,13 +114,15 @@ export async function handleSettingsRoute(request, env) {
   }
 
   if (url.pathname === "/settings/import" && request.method === "POST") {
-    const body = sanitizeSettingsForExport(await request.json());
+    const parsed = await parseRequiredObjectBody(request);
+    if (parsed.error) return parsed.error;
+    const body = sanitizeSettingsForExport(parsed.data);
     const saved = await saveSettings(env, body, tenant);
     return jsonResponse({ success: true, settings: sanitizeSettingsForExport(saved) });
   }
 
   if (url.pathname === "/settings/rotate-token" && request.method === "POST") {
-    const body = await request.json().catch(() => ({}));
+    const body = await parseOptionalObjectBody(request);
     const key = body.key === "ADMIN_TOKEN" ? "ADMIN_TOKEN" : "INGEST_TOKEN";
     const envPinned = Boolean(env?.[key]);
     const nextToken = await rotateToken(env, key);

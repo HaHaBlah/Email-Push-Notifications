@@ -1,15 +1,11 @@
-export declare function createFileStore(filePath: string): {
-  getJson(key: string): Promise<any>;
-  putJson(key: string, value: any, options?: { expirationTtl?: number }): Promise<void>;
-  getText(key: string): Promise<string | null>;
-  putText(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
-  delete(key: string): Promise<void>;
-};
+import type { Env, StateStore } from "./types.js";
 
-export declare function createNodeHandler(env?: Record<string, any>): (req: any, res: any) => Promise<void>;
+export declare function createFileStore(filePath: string): StateStore;
+
+export declare function createNodeHandler(env?: Env): (req: any, res: any) => Promise<void>;
 
 export declare function startNodeServer(options?: {
   port?: number;
-  env?: Record<string, any>;
+  env?: Env;
   dataFile?: string;
 }): Promise<any>;

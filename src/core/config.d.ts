@@ -1,4 +1,4 @@
-import type { Env, ConfigModule } from "../types";
+import type { Env, ConfigModule } from "../types.js";
 
 export declare const DEFAULT_MODELS: string[];
 export declare const VALID_ACCOUNT_TYPES: Set<string>;

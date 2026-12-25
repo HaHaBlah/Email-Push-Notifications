@@ -386,3 +386,33 @@ test("first-run setup, cookie login/logout, CSRF checks, and webhook cookie reje
   const winnerData = await (rA.status === 200 ? rA : rB).json();
   assert.equal(await raceStore.getText("ADMIN_TOKEN"), winnerData.adminToken);
 });
+
+test("settings and diagnostic routes reject malformed or non-object JSON payloads cleanly", async () => {
+  const env = { ADMIN_TOKEN: "adm", SETTINGS_STORE: createMemoryStore() };
+  const headers = { "X-Admin-Token": "adm", "Content-Type": "application/json" };
+
+  for (const endpoint of ["/settings", "/settings/import"]) {
+    for (const body of ["{bad", "[]", "\"str\"", "null"]) {
+      const res = await handleRequest(new Request(`https://ex.com${endpoint}`, { method: "POST", headers, body }), env);
+      assert.equal(res.status, 400);
+    }
+  }
+
+  for (const endpoint of ["/settings/reset", "/settings/rotate-token", "/test/ai", "/test/telegram/chats"]) {
+    const res = await handleRequest(new Request(`https://ex.com${endpoint}`, { method: "POST", headers, body: "null" }), env);
+    assert.notEqual(res.status, 500);
+  }
+
+  for (const body of ["[]", JSON.stringify({ type: 123 }), JSON.stringify({ type: "   " })]) {
+    const res = await handleRequest(new Request("https://ex.com/test/notify", { method: "POST", headers, body }), env);
+    assert.equal(res.status, 400);
+  }
+
+  const protoRes = await handleRequest(new Request("https://ex.com/test/notify", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ type: "toString" })
+  }), env);
+  assert.equal(protoRes.status, 502);
+  assert.match((await protoRes.json()).message, /Unknown notification type: toString/);
+});

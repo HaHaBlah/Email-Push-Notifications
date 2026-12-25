@@ -93,8 +93,10 @@ export function extractUrlFromOutputFile(filePath, exists = existsSync, read = r
   if (!filePath || !exists(filePath)) return null;
   const lines = read(filePath, "utf8").split(/\r?\n/).filter(Boolean);
   for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line) continue;
     try {
-      const entry = JSON.parse(lines[i]);
+      const entry = JSON.parse(line);
       if (entry?.type === "deploy" && Array.isArray(entry.targets)) {
         const url = extractWorkerUrl(entry.targets.join("\n"));
         if (url) return url;
@@ -148,7 +150,8 @@ export function buildSecretPlan({
   return { toUpload, tokens };
 }
 
-export function spawnWrangler(wranglerCmd, args, { cwd, env = {}, stdin, inherit = false, streamOutput = false } = {}) {
+export function spawnWrangler(wranglerCmd, args, options) {
+  const { cwd, env = {}, stdin, inherit = false, streamOutput = false } = options || {};
   return new Promise((resolve, reject) => {
     const child = spawn(wranglerCmd.command, [...wranglerCmd.prefixArgs, ...args], {
       cwd,
@@ -172,12 +175,14 @@ export function spawnWrangler(wranglerCmd, args, { cwd, env = {}, stdin, inherit
   });
 }
 
-export function formatNextSteps({ workerUrl, workerName, tokens = {}, dryRun = false, skipSecrets = false } = {}) {
+export function formatNextSteps(options) {
+  const { workerUrl, workerName, tokens = {}, dryRun = false, skipSecrets = false } = options || {};
+  const tokenMap = tokens || {};
   if (dryRun) return "Dry run succeeded. No Worker changes or secrets were uploaded.";
   const baseUrl = workerUrl || `https://${workerName || "<worker>"}.<your-subdomain>.workers.dev`;
-  const adminToken = tokens.ADMIN_TOKEN?.value ? encodeURIComponent(tokens.ADMIN_TOKEN.value) : "<YOUR_EXISTING_ADMIN_TOKEN>";
-  const ingestToken = tokens.INGEST_TOKEN?.value ? encodeURIComponent(tokens.INGEST_TOKEN.value) : "<YOUR_EXISTING_INGEST_TOKEN>";
-  const preserved = tokens.ADMIN_TOKEN?.status === "preserved" || tokens.INGEST_TOKEN?.status === "preserved";
+  const adminToken = tokenMap.ADMIN_TOKEN?.value ? encodeURIComponent(tokenMap.ADMIN_TOKEN.value) : "<YOUR_EXISTING_ADMIN_TOKEN>";
+  const ingestToken = tokenMap.INGEST_TOKEN?.value ? encodeURIComponent(tokenMap.INGEST_TOKEN.value) : "<YOUR_EXISTING_INGEST_TOKEN>";
+  const preserved = tokenMap.ADMIN_TOKEN?.status === "preserved" || tokenMap.INGEST_TOKEN?.status === "preserved";
   const note = skipSecrets
     ? "\nSecrets skipped (--skip-secrets). Ensure ADMIN_TOKEN and INGEST_TOKEN are configured."
     : (preserved ? "\nExisting secrets preserved; re-run with --rotate-tokens to regenerate." : "");
@@ -253,7 +258,7 @@ function isDirectExecution() {
 
 if (isDirectExecution()) {
   runQuickDeploy().catch((err) => {
-    console.error(err.message || err);
+    console.error(err instanceof Error ? err.message : err);
     process.exitCode = 1;
   });
 }

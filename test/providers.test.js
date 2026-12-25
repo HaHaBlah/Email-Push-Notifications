@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { invokeModel } from "../src/providers/cloudflare.js";
-import { invokeOpenAI, invokeAnthropic, invokeGemini, createModelInvoker, listProviders } from "../src/providers/index.js";
+import { invokeOpenAI, invokeAnthropic, invokeGemini, createModelInvoker, listProviders, getProvider } from "../src/providers/index.js";
 
 const realFetch = globalThis.fetch;
 let fetchCalls;
@@ -135,4 +135,9 @@ test("createModelInvoker routes to configured provider and listProviders exposes
   const invoker = createModelInvoker({ aiProvider: "openai", aiApiKey: "k", aiBaseUrl: "https://api.groq.com/openai/v1" }, {});
   const res = await invoker({}, "llama-3.3-70b-versatile", "prompt");
   assert.equal(res.is_urgent, true);
+});
+
+test("getProvider rejects prototype keys", () => {
+  assert.throws(() => getProvider("toString"), /Unknown AI provider/);
+  assert.throws(() => getProvider("constructor"), /Unknown AI provider/);
 });

@@ -18,7 +18,7 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
 |------|-------|-------------|
 | **Tier 0 (Low)** | `README.md`, `docs/**`, `.github/ISSUE_TEMPLATE/**`, `.github/PULL_REQUEST_TEMPLATE.md`, test-only additions under `test/` | **Green** `npm run check` + clean-context factual/link check |
 | **Tier 1 (Medium)** | Non-Tier-2 `src/**` (`src/app.js`, `src/worker.js`, `src/server.js`, `src/core/parse-email.js`, `src/core/rules.js`, `src/core/triage.js`, `src/core/notification-format.js`, `src/providers/**`, `src/notifiers/**`, `src/routes/diagnostics.js`, `src/routes/settings.js`, `src/ui/**`) and `scripts/**` | **Green** `npm run check` + **clean-context review** + **evidence packet** + 1 human reviewer |
-| **Tier 2 (High)** | `src/routes/auth.js`, `src/routes/inbound.js`, `src/core/config.js`, `src/core/settings.js`, `src/core/store.js`, `wrangler.jsonc`, `package.json`, `package-lock.json`, `eslint.config.js`, `tsconfig.json`, `.github/workflows/**`, `.github/CODEOWNERS`, `.github/SECURITY.md`, `AGENTS.md`, `REVIEW.md` | **Green** `npm run check` + **clean-context review** + **evidence packet** + mandatory `@HaHaBlah` approval + explicit rollback plan |
+| **Tier 2 (High)** | `src/routes/auth.js`, `src/routes/inbound.js`, `src/core/config.js`, `src/core/settings.js`, `src/core/store.js`, `wrangler.jsonc`, `package.json`, `package-lock.json`, `eslint.config.js`, `tsconfig.json`, `tsconfig.scripts.json`, `.github/workflows/**`, `.github/CODEOWNERS`, `.github/SECURITY.md`, `AGENTS.md`, `REVIEW.md` | **Green** `npm run check` + **clean-context review** + **evidence packet** + mandatory `@HaHaBlah` approval + explicit rollback plan |
 
 ## Invariants
 - **Auth & secret boundaries:**
@@ -28,6 +28,7 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
   - Secrets (`ADMIN_TOKEN`, `INGEST_TOKEN`, `aiApiKey`, provider keys, notifier tokens/webhooks, `SecretVault` entries, OAuth refresh tokens, Telegram MTProto sessions) stay gated behind auth and absent from unauthenticated responses, error details, logs, and committed files. `SecretVault` entries are encrypted at rest and recursively stripped by `sanitizeSettingsForExport()` (alongside `POST /settings` and `/settings/import` writes), while `/settings` backup fields (`aiApiKey`, `notificationTargets`) remain gated behind `ADMIN_TOKEN`.
   - Webhook connectors (`slack`, `whatsapp_cloud`, `telegram_bot`, `ms_graph`, `teams`, `matrix` appservice) fail closed with `401` when secrets are missing/invalid (unless `allowUnsigned: true`), and `telegram_mtproto` / `imap` remain strictly read-only.
 - **Portable core:** `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` use standard Web/JS APIs only so `src/server.js` (Node.js) and `src/worker.js` (Workers) behave identically.
+- **Type safety & runtime boundaries:** When modifying any module with a sibling `.d.ts`, verify parameter/return types match `.js` (not only export names), relative `.d.ts` specifiers use `.js`, `RuntimeEnv` (`src/types.d.ts`) has no index signature, and Node globals stay confined to `tsconfig.scripts.json`. Verify external JSON/object inputs are validated at route/store boundaries, registry lookups use `Object.prototype.hasOwnProperty.call()`, and `test/` imports zero `devDependencies` (`node-compat` runs `npm ci --omit=dev`).
 - **Pipeline invariants:**
   - `evaluatePreRules()` precedence stays strictly `neverUrgentSenders` > `ignoreConversations` > `ignoreKeywords` > `alwaysUrgentSenders` > `alwaysUrgentConversations` > `urgentKeywords`.
   - `shouldSuppressForQuietHours()` suppresses AI-classified urgent alerts in `[start, end)` and bypasses suppression for rule-matched urgent alerts when `allowPriorityRules !== false` or when `quietHoursOverride === true`.
@@ -39,7 +40,7 @@ When a change spans multiple tiers, the highest touched tier governs the entire 
 - **Doc sync:** Changes to modules, routes, env vars, bindings, providers, notifiers, or pipeline stages update `docs/ARCHITECTURE.md` (and `docs/API.md`, `docs/DEPLOYMENT.md`, `README.md`, `docs/PLAN.md` where triggered) in the same commit/PR.
 
 ## CI-Owned Checks
-- Leave formatting, whitespace, `_`-prefixed unused variables, and `.d.ts`/`checkJs` types to `npm run check` (`eslint .`, `tsc --noEmit`).
+- Leave formatting, whitespace, `_`-prefixed unused variables, and `.d.ts`/`checkJs` types to `npm run check` (`eslint .`, `npm run typecheck`).
 - Inspect generated `worker-configuration.d.ts` only when `wrangler.jsonc` bindings or vars change.
 - Suggest clearer names or smaller functions instead of JS comments (`eslint.config.js` rejects all JS comments via `local/no-comments: error`).
 

@@ -7,8 +7,12 @@
     "types": ["./worker-configuration.d.ts"],
     "checkJs": true,
     "noEmit": true,
-    "strict": false,
+    "strict": true,
+    "noImplicitAny": false,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*", "worker-configuration.d.ts"]
+  "include": ["src/**/*", "api/**/*", "deno.js", "worker-configuration.d.ts"]
 }

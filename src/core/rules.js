@@ -13,7 +13,7 @@ export function normalizeRuleList(value) {
 function extractEmailAddress(sender) {
   if (!sender || typeof sender !== "string") return "";
   const angleMatch = sender.match(/<([^>]+)>/);
-  return (angleMatch ? angleMatch[1] : sender).trim().toLowerCase();
+  return (angleMatch?.[1] ?? sender).trim().toLowerCase();
 }
 
 function matchesWildcard(value, pattern) {
@@ -173,7 +173,7 @@ export function matchesKeyword(text, rawKeywords) {
 function parseMinutes(hhmm) {
   if (typeof hhmm !== "string") return null;
   const match = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
+  if (!match || match[1] === undefined || match[2] === undefined) return null;
   const h = parseInt(match[1], 10);
   const m = parseInt(match[2], 10);
   if (h < 0 || h > 23 || m < 0 || m > 59) return null;

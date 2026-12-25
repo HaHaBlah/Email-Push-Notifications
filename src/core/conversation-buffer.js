@@ -24,7 +24,7 @@ function isEmptyContent(envelope) {
     && !(Array.isArray(envelope?.signals?.attachmentTypes) && envelope.signals.attachmentTypes.length > 0);
 }
 
-export function evaluateStructuralFilter(envelope, configInput = {}, settings = null, state = null, nowMs = Date.now()) {
+export function evaluateStructuralFilter(envelope, configInput = {}, settings, state, nowMs = Date.now()) {
   const config = { ...DEFAULT_BUFFER_CONFIG, ...configInput };
   if (config.dropSystemEvents !== false && envelope?.signals?.isSystemEvent) {
     return { drop: true, reason: "system_event", directTrigger: false };

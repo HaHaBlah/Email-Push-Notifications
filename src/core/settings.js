@@ -124,14 +124,17 @@ function buildBaseDefaults(env) {
   };
 }
 
+const isPlainObject = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value));
+const filterTargets = (list) => list.filter(isPlainObject);
+
 function normalizeStoredSettings(env, stored, baseDefaults) {
   const envModels = typeof env?.AI_MODELS === "string" && env.AI_MODELS.trim() ? env.AI_MODELS.trim() : null;
   const envGateway = typeof env?.AI_GATEWAY_ID === "string" && env.AI_GATEWAY_ID.trim() ? env.AI_GATEWAY_ID.trim() : null;
-  if (!stored) return baseDefaults;
+  if (!isPlainObject(stored)) return baseDefaults;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
-    aiProvider: stored.aiProvider || env?.AI_PROVIDER || DEFAULT_SETTINGS.aiProvider,
+    aiProvider: typeof stored.aiProvider === "string" && stored.aiProvider ? stored.aiProvider : (env?.AI_PROVIDER || DEFAULT_SETTINGS.aiProvider),
     aiModels: stored.aiModels || envModels || DEFAULT_SETTINGS.aiModels,
     aiGatewayId: stored.aiGatewayId !== undefined ? stored.aiGatewayId : (envGateway || DEFAULT_SETTINGS.aiGatewayId),
     maxBodyLength: Number(stored.maxBodyLength) > 0 ? Number(stored.maxBodyLength) : DEFAULT_SETTINGS.maxBodyLength,
@@ -141,10 +144,10 @@ function normalizeStoredSettings(env, stored, baseDefaults) {
     summarize: stored.summarize !== false,
     includeReason: stored.includeReason !== false,
     includeAccountType: stored.includeAccountType !== false,
-    promptProfile: stored.promptProfile && typeof stored.promptProfile === "object" ? stored.promptProfile : null,
+    promptProfile: isPlainObject(stored.promptProfile) ? stored.promptProfile : null,
     cascade: normalizeCascade(stored.cascade),
     rules: mergeRules(stored.rules),
-    notificationTargets: Array.isArray(stored.notificationTargets) ? stored.notificationTargets : []
+    notificationTargets: Array.isArray(stored.notificationTargets) ? filterTargets(stored.notificationTargets) : []
   };
 }
 
@@ -158,6 +161,7 @@ export async function getSettings(env, tenant) {
 }
 
 export async function saveSettings(env, incoming, tenant) {
+  if (!isPlainObject(incoming)) throw new TypeError("Settings payload must be a plain object");
   const store = resolveStore(env);
   if (!store) throw new Error("SETTINGS_KV binding not configured");
 
@@ -170,7 +174,7 @@ export async function saveSettings(env, incoming, tenant) {
     cascade: incoming.cascade !== undefined ? normalizeCascade({ ...existing.cascade, ...incoming.cascade }) : existing.cascade,
     rules: incoming.rules !== undefined ? mergeRules({ ...existing.rules, ...incoming.rules }) : existing.rules,
     notificationTargets: incoming.notificationTargets !== undefined
-      ? (Array.isArray(incoming.notificationTargets) ? incoming.notificationTargets : existing.notificationTargets)
+      ? (Array.isArray(incoming.notificationTargets) ? filterTargets(incoming.notificationTargets) : existing.notificationTargets)
       : existing.notificationTargets
   };
 

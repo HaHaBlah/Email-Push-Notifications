@@ -6,6 +6,7 @@ import { getSettings, dispatchNotifications as defaultDispatchNotifications } fr
 import { resolveStore } from "../core/store.js";
 import { createStoreBackedDedupeStore } from "../core/sync-stores.js";
 import { triageEnvelope } from "../core/triage.js";
+import { getErrorMessage, isAlertedError } from "../core/errors.js";
 
 async function reportDoFailure(env, dispatchFn, sender, subject, err) {
   const settings = await getSettings(env);
@@ -213,7 +214,7 @@ export function createDurableObjectBufferClass(deps = {}) {
         }
         return new Response("Not found", { status: 404 });
       } catch (err) {
-        return jsonReply({ error: err?.message || String(err), alerted: Boolean(err?.alerted) }, 500);
+        return jsonReply({ error: getErrorMessage(err), alerted: isAlertedError(err) }, 500);
       }
     }
   };

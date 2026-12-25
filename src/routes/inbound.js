@@ -6,6 +6,7 @@ import { createStoreBackedDedupeStore } from "../core/sync-stores.js";
 import { normalizeInboundMessagePayload } from "../core/inbound-message.js";
 import { resolveBatchMode } from "../core/conversation-buffer.js";
 import { createDurableObjectBufferClient } from "../runtimes/cloudflare-do-buffer.js";
+import { getErrorMessage, getErrorStatusCode, isAlertedError } from "../core/errors.js";
 import { authorizeRequest, jsonResponse } from "./auth.js";
 
 const DEFAULT_MAX_INBOUND_BYTES = 524288;
@@ -72,7 +73,7 @@ export async function handleInboundRoute(request, env) {
     } catch (pushErr) {
       console.error("Failed to send failure alert:", pushErr);
     }
-    return jsonResponse({ error: "Email processing failed", details: err.message }, 500);
+    return jsonResponse({ error: "Email processing failed", details: getErrorMessage(err) }, 500);
   }
 }
 
@@ -111,7 +112,7 @@ export async function handleInboundMessageRoute(request, env) {
   try {
     envelope = normalizeInboundMessagePayload(payload, { maxBodyLength: settings.maxBodyLength });
   } catch (err) {
-    return jsonResponse({ error: err.message }, err.statusCode || 400);
+    return jsonResponse({ error: getErrorMessage(err) }, getErrorStatusCode(err, 400));
   }
 
   const senderLabel = envelope.sender?.displayName || envelope.sender?.address || envelope.sender?.handle || envelope.source?.provider || "Unknown Sender";
@@ -137,13 +138,13 @@ export async function handleInboundMessageRoute(request, env) {
     return jsonResponse({ status: "processed", triage: result });
   } catch (err) {
     console.error("Inbound Message Processing Error:", err);
-    if (!err?.alerted) {
+    if (!isAlertedError(err)) {
       try {
         await notifyFailure(env, senderLabel, subjectLabel, err, tenant);
       } catch (pushErr) {
         console.error("Failed to send failure alert:", pushErr);
       }
     }
-    return jsonResponse({ error: "Message processing failed", details: err.message }, 500);
+    return jsonResponse({ error: "Message processing failed", details: getErrorMessage(err) }, 500);
   }
 }

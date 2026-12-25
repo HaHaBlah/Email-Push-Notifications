@@ -21,7 +21,7 @@ export function extractImapLiteral(rawFetchResponse) {
     : new TextEncoder().encode(String(rawFetchResponse || ""));
   const headerText = new TextDecoder("utf-8").decode(bytes);
   const match = headerText.match(/\{(\d+)\}\r?\n/);
-  if (!match) return headerText;
+  if (!match || match.index === undefined) return headerText;
   const prefixBytes = new TextEncoder().encode(headerText.slice(0, match.index + match[0].length)).byteLength;
   const size = Number(match[1]);
   if (!Number.isFinite(size) || size <= 0) return new TextDecoder("utf-8").decode(bytes.subarray(prefixBytes));
@@ -30,8 +30,9 @@ export function extractImapLiteral(rawFetchResponse) {
 
 function parseUidList(responseText) {
   const match = String(responseText || "").match(/\* SEARCH([ \d]*)/i);
-  if (!match || !match[1].trim()) return [];
-  return match[1].trim().split(/\s+/).map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
+  const rawList = match?.[1]?.trim();
+  if (!rawList) return [];
+  return rawList.split(/\s+/).map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
 }
 
 function parseUidValidity(responseText) {

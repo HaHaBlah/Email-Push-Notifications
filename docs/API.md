@@ -75,9 +75,9 @@ All `/settings*` routes require `ADMIN_TOKEN` (or `env.AUTH_PROVIDER`, returning
 | Method | Path | Behavior |
 |--------|------|----------|
 | `GET` | `/settings` | Serves the HTML settings app by default (upgrading `?token=` auth to an `HttpOnly` cookie), or `{ ...settings, _meta: { ingestToken, tenant, envPinnedAdmin, envPinnedIngest, hasEnvPushover } }` when `Accept` includes `application/json`. Unauthenticated browser HTML requests return `401` with the setup/sign-in HTML page (no secrets); non-HTML requests return `401 Unauthorized` |
-| `POST` | `/settings` | Partial merge update (normalizing `rules`, `cascade`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering; strips forbidden vault keys); returns `200` `{ "success": true, "settings": ... }` (`405` for other methods on `/settings`) |
+| `POST` | `/settings` | Partial merge update (normalizing `rules`, `cascade`, optional `promptProfile` / `preferPromptProfile`, and `notificationTargets` with optional `categories` filtering; strips forbidden vault keys); returns `200` `{ "success": true, "settings": ... }`, `400` on invalid JSON or non-object payloads (`405` for other methods on `/settings`) |
 | `GET` | `/settings/export` | Downloads settings JSON (`Content-Disposition: attachment; filename="email-triage-settings.json"`) |
-| `POST` | `/settings/import` | Merges and saves exported settings JSON; returns `200` `{ "success": true, "settings": ... }` |
+| `POST` | `/settings/import` | Merges and saves exported settings JSON; returns `200` `{ "success": true, "settings": ... }`, or `400` on invalid JSON or non-object payloads |
 | `POST` | `/settings/reset` | Resets rules, AI settings, and prompt to `DEFAULT_SETTINGS` (`{ "keepTargets": true }` preserves `notificationTargets`); returns `200` `{ "success": true, "settings": ... }` |
 | `POST` | `/settings/rotate-token` | Rotates `"INGEST_TOKEN"` (default) or `"ADMIN_TOKEN"` (`{ "key": "ADMIN_TOKEN" }`) in the store (refreshing the `HttpOnly` cookie when rotating non-env-pinned `ADMIN_TOKEN` from a cookie session); returns `200` `{ "success": true, "key": "...", "token": "...", "envPinned": false }`. Rotate env/secret-pinned tokens via `npx wrangler secret put`. |
 

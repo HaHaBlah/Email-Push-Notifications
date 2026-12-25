@@ -16,6 +16,7 @@ function findTaggedCompletionEnd(bytes, tag) {
   let cursor = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (line === undefined) continue;
     const lineByteLen = new TextEncoder().encode(line).byteLength + (i < lines.length - 1 ? 2 : 0);
     if (skipBytes > 0) {
       skipBytes -= lineByteLen;
@@ -29,8 +30,9 @@ function findTaggedCompletionEnd(bytes, tag) {
       continue;
     }
     const taggedRe = new RegExp(`^${tag}\\s+(OK|NO|BAD)(\\s|$)`, "i");
-    if (i < lines.length - 1 && taggedRe.test(line)) {
-      return { endByte: cursor + lineByteLen, status: line.match(taggedRe)[1].toUpperCase() };
+    const taggedMatch = i < lines.length - 1 ? line.match(taggedRe) : null;
+    if (taggedMatch?.[1]) {
+      return { endByte: cursor + lineByteLen, status: taggedMatch[1].toUpperCase() };
     }
     cursor += lineByteLen;
   }
@@ -82,8 +84,8 @@ export async function createNodeImapTransport(options = {}) {
   socket.on("close", () => failWaiter(new Error("IMAP socket closed")));
 
   const enqueue = (fn) => {
-    const next = queue.then(fn, fn);
-    queue = next.catch(() => undefined);
+    const next = queue.then(() => fn(), () => fn());
+    queue = next.then(() => undefined, () => undefined);
     return next;
   };
 
@@ -125,7 +127,7 @@ export async function createNodeImapTransport(options = {}) {
           waitFor((buf) => {
             const text = new TextDecoder("utf-8").decode(buf);
             const match = text.match(/^\* \d+ EXISTS\r\n/im);
-            if (!match) return null;
+            if (!match || match.index === undefined) return null;
             return { endByte: new TextEncoder().encode(text.slice(0, match.index + match[0].length)).byteLength };
           }).then(() => { clearTimeout(timer); resolve(true); }, (err) => { clearTimeout(timer); reject(err); });
         });
