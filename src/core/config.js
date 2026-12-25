@@ -185,7 +185,7 @@ export function parseModelList(value) {
   return [];
 }
 
-export function getConfiguredModels(env, settings = null) {
+export function getConfiguredModels(env, settings) {
   const fromSettings = parseModelList(settings?.aiModels);
   if (fromSettings.length > 0) return fromSettings;
   const fromEnv = parseModelList(env?.AI_MODELS);

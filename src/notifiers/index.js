@@ -156,11 +156,10 @@ export const NOTIFIER_REGISTRY = {
 };
 
 export function getNotifier(type) {
-  const entry = NOTIFIER_REGISTRY[type];
-  if (!entry) {
+  if (typeof type !== "string" || !Object.prototype.hasOwnProperty.call(NOTIFIER_REGISTRY, type)) {
     throw new Error(`Unknown notification type: ${type}`);
   }
-  return entry;
+  return NOTIFIER_REGISTRY[type];
 }
 
 export function listNotifierSchemas() {
@@ -168,12 +167,18 @@ export function listNotifierSchemas() {
 }
 
 export async function sendToTarget(target, payload) {
+  if (!target || typeof target !== "object" || Array.isArray(target)) {
+    throw new Error("Notification target must be an object");
+  }
   const notifier = getNotifier(target.type);
   const { type: _type, ...config } = target;
   return notifier.send(config, payload);
 }
 
 export async function sendTestToTarget(target) {
+  if (!target || typeof target !== "object" || Array.isArray(target)) {
+    throw new Error("Notification target must be an object");
+  }
   const notifier = getNotifier(target.type);
   const { type: _type, ...config } = target;
   return notifier.send(config, notifier.defaultPayload);

@@ -68,8 +68,8 @@ export function formatShortSender(sender) {
   if (!raw || raw.toLowerCase() === "unknown sender") return "";
   const angleMatch = raw.match(/^(.*?)<([^>]*)>/);
   if (angleMatch) {
-    const displayName = angleMatch[1].trim().replace(/^["']+|["']+$/g, "").trim();
-    const address = angleMatch[2].trim();
+    const displayName = (angleMatch[1] ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+    const address = (angleMatch[2] ?? "").trim();
     const candidate = displayName || address;
     return candidate.toLowerCase() === "unknown sender" ? "" : candidate;
   }

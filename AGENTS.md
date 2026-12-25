@@ -3,7 +3,7 @@
 AI email triage on Cloudflare Workers (`src/worker.js`) and standalone Node.js (`src/server.js`) sharing `src/app.js`.
 
 ## Verify
-Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --test`) after every change; it must exit `0`. See `package.json` for all scripts.
+Run `npm run check` (ESLint, strict `checkJs` typecheck, offline `node --test`) after every change; it must exit `0`. See `package.json` for all scripts.
 
 ## Docs (read & sync on trigger)
 - Before editing modules, pipeline stages, bindings, storage, providers, notifiers, or routes — read and sync `docs/ARCHITECTURE.md` in the same commit.
@@ -18,6 +18,7 @@ Run `npm run check` (ESLint, `wrangler types && tsc --noEmit`, offline `node --t
 
 ## Hard guardrails
 - **Zero JS comments:** Write self-explanatory JS with zero comments (`local/no-comments` fails CI; line-1 shebang in `scripts/` excepted).
+- **Type safety (zero-build JS):** Stay on zero-build ESM JS checked via strict `checkJs` and public-boundary `.d.ts` contracts (see `docs/ARCHITECTURE.md#type-safety` for conventions and `.d.ts` gotchas). Normalize `unknown` catch values via `src/core/errors.js`, validate external JSON/object inputs at route and store boundaries, and keep sibling `.d.ts` exports synced with `.js`.
 - **Portable core:** Keep `src/core/`, `src/providers/`, `src/notifiers/`, `src/routes/`, and `src/app.js` on standard Web/JS APIs so `src/server.js` and `src/worker.js` behave identically.
 - **Offline tests:** Test exclusively with **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI` in the matching domain suite under `test/`.
 - **Self-deploy & official-API scope:** Assuming self-deploy, allow any feature, channel, connector, or UI/PWA capability whose developer cost stays flat as users grow (including Web Push/PWA, richer `/settings` UI, and email-sending notifiers). Built-in connectors and roadmap scope stay strictly limited to official APIs and standard protocols — exclude options that incur per-user developer cost, ToS-breaking or reverse-engineered adapters (e.g., Discord user-token self-bots, unofficial WhatsApp Web/Linked-Device bridges), and hacky OS notification reading (e.g., Android `NotificationListenerService` or notification-scraping relays). Keep the underlying hexagonal architecture (`MessageEnvelope` incl. generic `"notification"`, `MessageSource`, `createConnectorRunner`, `createWebhookRelay`, `POST /inbound/message`, `ConversationBuffer`, `PromptProfile`, lifecycle hooks, and mobile SDK ports) source-agnostic so any official or external integration plugs in easily.

@@ -69,11 +69,10 @@ export const PROVIDER_CATALOG = {
 
 export function getProvider(name = "cloudflare") {
   const key = String(name || "cloudflare").toLowerCase();
-  const provider = PROVIDER_CATALOG[key];
-  if (!provider) {
+  if (!Object.prototype.hasOwnProperty.call(PROVIDER_CATALOG, key)) {
     throw new Error(`Unknown AI provider: ${name}`);
   }
-  return provider;
+  return PROVIDER_CATALOG[key];
 }
 
 export function listProviders() {

@@ -146,3 +146,30 @@ test("getSettings defaults summarize to true and preserves summarize false", asy
   const loadedDisabled = await getSettings({ SETTINGS_STORE: disabledStore });
   assert.equal(loadedDisabled.summarize, false);
 });
+
+test("saveSettings rejects non-object payloads and getSettings recovers from corrupt stored state", async () => {
+  const store = createMemoryStore();
+  const env = { SETTINGS_STORE: store };
+
+  for (const badPayload of [null, [], "invalid"]) {
+    await assert.rejects(() => saveSettings(env, badPayload), TypeError);
+  }
+
+  const fromString = await getSettings({ SETTINGS_STORE: { getJson: async () => "corrupt-string" } });
+  assert.equal(fromString.aiProvider, "cloudflare");
+  assert.deepEqual(fromString.notificationTargets, []);
+
+  await store.putJson("settings", []);
+  const fromArray = await getSettings(env);
+  assert.equal(fromArray.aiProvider, "cloudflare");
+  assert.deepEqual(fromArray.notificationTargets, []);
+
+  await store.putJson("settings", {
+    aiProvider: 123,
+    notificationTargets: [null, "bad", [], { id: "ok", type: "ntfy", topic: "valid" }]
+  });
+  const sanitized = await getSettings(env);
+  assert.equal(sanitized.aiProvider, "cloudflare");
+  assert.equal(sanitized.notificationTargets.length, 1);
+  assert.equal(sanitized.notificationTargets[0].id, "ok");
+});

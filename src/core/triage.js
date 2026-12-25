@@ -5,6 +5,7 @@ import { emailToEnvelope, formatEnvelopeSender, isEnvelopeBatch, normalizeEnvelo
 import { composePrompt, normalizePromptProfile, renderLegacyPrompt } from "./prompt-profile.js";
 import { normalizeHooks, resolveTenantContext, runLifecycleHook, tenantScopeKey } from "./context.js";
 import { buildEmailTitle, buildFooterLines, buildMetadataLines, composeBoundedMessage, truncateText } from "./notification-format.js";
+import { getErrorMessage } from "./errors.js";
 import { normalizeDecisionOutput } from "../providers/decision.js";
 
 const isValidTriage = (obj, requireSummary = true) => (
@@ -180,7 +181,7 @@ async function runDecisionStage(env, settings, decisionText, activeProfile, opti
     }
     return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: score, decisionLabel: label, escalationReason: "uncertain_confidence" } };
   } catch (err) {
-    return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: null, decisionLabel: null, escalationReason: `decision_error:${err?.message || err}` } };
+    return { resolved: null, cascadeMeta: { stage: "llm", escalated: true, decisionScore: null, decisionLabel: null, escalationReason: `decision_error:${getErrorMessage(err)}` } };
   }
 }
 
@@ -198,7 +199,7 @@ async function runModelFallback(env, settings, prompt, useProfile, summarizeEnab
       if (!VALID_ACCOUNT_TYPES.has(payload.account_type)) throw new Error(`Invalid account_type: ${payload.account_type}`);
       return { ...applyCategoryPolicy(payload, activeProfile, settings), usedModel: model };
     } catch (err) {
-      errors.push(`${model}: ${err.message}`);
+      errors.push(`${model}: ${getErrorMessage(err)}`);
     }
   }
   throw new Error(`All models failed. Details: ${errors.join(" | ")}`);

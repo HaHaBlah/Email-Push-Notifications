@@ -1,4 +1,5 @@
 export * from "./config.js";
+export * from "./errors.js";
 export * from "./store.js";
 export * from "./stores/persistent-buffer.js";
 export * from "./secret-vault.js";

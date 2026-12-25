@@ -1,4 +1,5 @@
 import { projectProfileForDecisionModel } from "../core/prompt-profile.js";
+import { getErrorMessage } from "../core/errors.js";
 
 const DEFAULT_URGENT_TERMS = ["urgent", "critical", "outage", "down", "security", "breach", "locked", "deadline", "approval", "asap", "emergency", "p0", "sev1"];
 const DEFAULT_NOISE_TERMS = ["unsubscribe", "newsletter", "sale", "discount", "promo", "receipt", "shipping", "digest", "linkedin", "reddit"];
@@ -157,7 +158,7 @@ export function createModelCascade(options = {}) {
         escalationReason = "uncertain_confidence";
       }
     } catch (err) {
-      escalationReason = `decision_error:${err?.message || err}`;
+      escalationReason = `decision_error:${getErrorMessage(err)}`;
     }
 
     const llmResult = await llmInvoker(env, model, prompt, callOptions);

@@ -199,3 +199,18 @@ test("runTriage with summarize false accepts null summary from model", async () 
   assert.equal(res.summary, "");
   assert.equal(res._meta.summarized, false);
 });
+
+test("runTriage handles non-Error values thrown by invokeModel", async () => {
+  await assert.rejects(
+    () => runTriage("s@test.com", "sub", "b", envWith(async () => null, "m1"), {
+      invokeModel: async () => { throw "string failure"; }
+    }),
+    /m1: string failure/
+  );
+  await assert.rejects(
+    () => runTriage("s@test.com", "sub", "b", envWith(async () => null, "m1"), {
+      invokeModel: async () => { throw null; }
+    }),
+    /m1: null/
+  );
+});

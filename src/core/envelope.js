@@ -42,8 +42,8 @@ export function parseSenderIdentity(rawSender) {
     return {
       id: "",
       handle: "",
-      displayName: angleMatch[1].trim(),
-      address: angleMatch[2].trim()
+      displayName: (angleMatch[1] ?? "").trim(),
+      address: (angleMatch[2] ?? "").trim()
     };
   }
 

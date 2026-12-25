@@ -1,23 +1,31 @@
 import { resolveTenantContext } from "../core/context.js";
 import { normalizeEnvelope } from "../core/envelope.js";
+import { getErrorMessage } from "../core/errors.js";
 import { triageEnvelope } from "../core/triage.js";
 
 export function createConnectorHealth() {
-  const state = { status: "idle", connected: false, lastEventAt: null, lastError: null, processedCount: 0, errorCount: 0 };
+  let status = "idle";
+  let connected = false;
+  let lastEventAt;
+  lastEventAt = null;
+  let lastError;
+  lastError = null;
+  let processedCount = 0;
+  let errorCount = 0;
   return {
-    setConnected(connected) {
-      state.connected = Boolean(connected);
-      state.status = connected ? "connected" : "stopped";
+    setConnected(isConnected) {
+      connected = Boolean(isConnected);
+      status = isConnected ? "connected" : "stopped";
     },
     recordEvent(atMs = Date.now()) {
-      state.processedCount++;
-      state.lastEventAt = new Date(atMs).toISOString();
+      processedCount++;
+      lastEventAt = new Date(atMs).toISOString();
     },
     recordError(err) {
-      state.errorCount++;
-      state.lastError = String(err?.message || err);
+      errorCount++;
+      lastError = getErrorMessage(err);
     },
-    snapshot() { return { ...state }; }
+    snapshot() { return { status, connected, lastEventAt, lastError, processedCount, errorCount }; }
   };
 }
 

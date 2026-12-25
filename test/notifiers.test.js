@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { sendNtfy, sendPushover, sendTelegram, fetchTelegramChats, sendBark, sendGotify, sendPushbullet, sendDiscord, sendSlack, sendWebhook, sendToTarget } from "../src/notifiers/index.js";
+import { sendNtfy, sendPushover, sendTelegram, fetchTelegramChats, sendBark, sendGotify, sendPushbullet, sendDiscord, sendSlack, sendWebhook, sendToTarget, getNotifier } from "../src/notifiers/index.js";
 
 const realFetch = globalThis.fetch;
 let fetchCalls;
@@ -153,4 +153,10 @@ test("sendGotify, sendPushbullet, sendDiscord, sendSlack, and sendWebhook dispat
 test("sendGotify and sendWebhook throw on missing required config", async () => {
   await assert.rejects(async () => await sendGotify({ appToken: "t" }, { title: "A", message: "M" }), /server is required/);
   await assert.rejects(async () => await sendWebhook({}, { title: "A", message: "M" }), /url is required/);
+});
+
+test("getNotifier rejects prototype keys and non-strings", () => {
+  assert.throws(() => getNotifier("toString"), /Unknown notification type/);
+  assert.throws(() => getNotifier("__proto__"), /Unknown notification type/);
+  assert.throws(() => getNotifier(null), /Unknown notification type/);
 });
