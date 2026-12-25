@@ -79,6 +79,17 @@ test("src/types.d.ts avoids circular Env import and package.json export targets 
   }
 });
 
+test("tsconfig.json supports clean-checkout Deno check without generated worker types", () => {
+  const tsconfig = JSON.parse(readFileSync(path.join(repoRoot, "tsconfig.json"), "utf8"));
+  const types = tsconfig.compilerOptions?.types ?? [];
+  const include = tsconfig.include ?? [];
+  const lib = tsconfig.compilerOptions?.lib ?? [];
+  assert.deepEqual(types, [], "types must stay empty so Deno and Node @types/* never load");
+  assert.ok(!include.includes("worker-configuration.d.ts"), "generated worker-configuration.d.ts must load via the *.d.ts include glob");
+  assert.ok(include.includes("*.d.ts"), "root *.d.ts glob should load worker-configuration.d.ts when generated");
+  assert.ok(lib.includes("WebWorker"), "WebWorker lib should provide structuredClone without generated worker types");
+});
+
 test("error helpers normalize Error instances, plain objects, primitives, and nullish values", () => {
   assert.equal(getErrorMessage(new Error("boom")), "boom");
   assert.equal(getErrorMessage(new Error("")), "Error");

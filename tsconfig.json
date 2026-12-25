@@ -3,8 +3,8 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ESNext"],
-    "types": ["./worker-configuration.d.ts"],
+    "lib": ["ESNext", "WebWorker"],
+    "types": [],
     "checkJs": true,
     "noEmit": true,
     "strict": true,
@@ -14,5 +14,5 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*", "api/**/*", "deno.js", "worker-configuration.d.ts"]
+  "include": ["src/**/*", "api/**/*", "deno.js", "*.d.ts"]
 }
