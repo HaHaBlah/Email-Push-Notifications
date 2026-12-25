@@ -1,6 +1,6 @@
 # Target Extensible Framework Architecture (Phases 5–8 Implemented in `src/`)
 
-> **Status:** **Phases 5–8 framework ports and adapters are now implemented in `src/`** (canonical envelopes, `ConversationBuffer` / persistent / Durable Object adapters, `POST /inbound/message`, multi-hoster packaging, `SecretVault`, `MessageSource` connectors incl. read-only Telegram MTProto, two-stage local decision cascade, `local-mobile`/`apns`/`fcm` channels, Android `NotificationListenerService` normalizer, `orgLockedPolicies` inheritance, and pluggable `AuthProvider` hooks — see [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) and [`docs/MOBILE_BRIDGE.md`](./MOBILE_BRIDGE.md)). Native mobile app builds and hosted multi-tenant SaaS billing/SSO live in separate product repos per [`#repository--packaging-strategy`](#repository--packaging-strategy).
+> **Status:** **Phases 5–8 framework ports and adapters are now implemented in `src/`** (canonical envelopes, `ConversationBuffer` / persistent / Durable Object adapters, `POST /inbound/message`, multi-hoster packaging, `SecretVault`, official-API `MessageSource` connectors incl. read-only Telegram MTProto, two-stage local decision cascade, `local-mobile`/`apns`/`fcm` channels, `orgLockedPolicies` inheritance, and pluggable `AuthProvider` hooks — see [`docs/ARCHITECTURE.md`](./ARCHITECTURE.md) and [`docs/MOBILE_BRIDGE.md`](./MOBILE_BRIDGE.md)). OS notification reading/scraping and ToS-breaking unofficial chat adapters are intentionally excluded. Native mobile app builds and hosted multi-tenant SaaS billing/SSO live in separate product repos per [`#repository--packaging-strategy`](#repository--packaging-strategy).
 
 To support a **Personal Website**, a **Mobile App (with local/self-hosted models)**, and an **Organization SaaS** across emails, chats, webhooks, and event streams from one shared codebase, the framework evolves toward a **hexagonal (ports-and-adapters) architecture** around a zero-I/O, **portable core**.
 
@@ -14,8 +14,8 @@ flowchart TD
         S1["Cloudflare Email Routing (Implemented)"]
         S2["HTTP Webhooks: /inbound/email & /inbound/message (Implemented)"]
         S3["Direct Email Connectors: Gmail, MS Graph, JMAP, IMAP (Implemented)"]
-        S4["Chat Connectors: Telegram MTProto First, Slack, Teams, Matrix, WhatsApp & Discord Bot (Implemented)"]
-        S5["Event & OS Streams: GitHub/Ops, Home Assistant, Android NotificationListener (Implemented)"]
+        S4["Chat Connectors: Telegram MTProto, Telegram Bot, Slack, Teams, Matrix, WhatsApp Business Cloud & Discord Bot (Implemented)"]
+        S5["Event Streams: GitHub/Ops, Home Assistant, Generic Webhooks (Implemented)"]
     end
 
     subgraph Core["Pure-JS Framework Core (Implemented — Zero Platform Globals)"]
@@ -55,7 +55,7 @@ flowchart TD
 ## Core Engine & Multi-Source Composition
 
 ### Canonical `MessageEnvelope`
-All inbound `MessageSource` adapters normalize incoming emails, chat messages, webhook events, and OS notifications into a runtime-agnostic `MessageEnvelope` while preserving full v1 compatibility for `source.kind: "email"`:
+All inbound `MessageSource` adapters normalize incoming emails, chat messages, webhook events, and generic structured notifications/alerts into a runtime-agnostic `MessageEnvelope` while preserving full v1 compatibility for `source.kind: "email"`:
 
 - **Identity & thread:** `id`, `messageId`, `source: { kind: "email" | "chat" | "event" | "notification", provider }`, `accountId`, `conversation: { id, type: "email" | "dm" | "group" | "channel" | "broadcast", name }`, `threadId`, `inReplyTo`
 - **Participants & signals:** `sender: { id, handle, displayName, address }`, optional email fields (`to`, `cc`, `replyTo`, `subject`, `headers`), `date`, `labels`, `signals: { isDirectMessage, mentionsMe, isReplyToMe, isSystemEvent, attachmentTypes }`
@@ -104,6 +104,8 @@ Host applications register lightweight hooks around `runTriage()` without forkin
 
 ## Pluggable Port Contracts
 
+> **Architecture vs. built-in scope:** The hexagonal ports (`MessageEnvelope` incl. generic `"notification"`, `MessageSource`, `createConnectorRunner`, `createWebhookRelay`, `POST /inbound/message`, `ConversationBuffer`, `PromptProfile`, lifecycle hooks, and mobile SDK ports) are intentionally source-agnostic so any official connector or user-supplied external integration can plug in without changing core code. Built-in adapters and roadmap plans stay strictly on official APIs and standard protocols (excluding ToS-breaking adapters and OS notification reading/scraping).
+
 ### `MessageSource` (Inbound Email, Chat & Event Connectors)
 
 #### Email Connectors
@@ -120,12 +122,12 @@ Host applications register lightweight hooks around `runTriage()` without forkin
 #### Chat & Multi-Source Connectors
 | Source Type | Mechanism | Best Fit | Key Constraints |
 |-------------|-----------|----------|-----------------|
-| **Generic Message Webhook (`POST /inbound/message`)** *(Implemented)* | Authenticated JSON endpoint (`INGEST_TOKEN`) accepting normalized `MessageEnvelope` payloads | Cloudflare Workers, Vercel, Android Tasker/MacroDroid, Apple Shortcuts, n8n, Zapier, external chat relays | Requires client or automation to format/forward messages |
+| **Generic Message Webhook (`POST /inbound/message`)** *(Implemented)* | Authenticated JSON endpoint (`INGEST_TOKEN`) accepting normalized `MessageEnvelope` payloads | Cloudflare Workers, Vercel, Apple Shortcuts, n8n, Zapier, Home Assistant, official or custom webhook relays | Requires client or automation to format/forward messages |
 | **Telegram Personal Account (MTProto User API)** *(Implemented)* | Official Telegram Client API (`api_id`/`api_hash` from `my.telegram.org`, read-only MTProto session via TDLib / GramJS / `@mtcute/node`) listening for `UpdateNewMessage` / `UpdateNewChannelMessage` on `src/server.js`/Docker or relay to `POST /inbound/message` | Personal DMs, groups, supergroups, channels, and replies directly on the user's account ($0 official API, no bot-admin requirement, no Meta verification or dedicated phone number) | Persistent MTProto session requires a long-running process or external relay; store session string + `api_hash` encrypted in `SecretVault`, keep read-only by default, and respect Telegram rate limits |
-| **WhatsApp** *(Implemented)* | (1) *Personal (Server):* self-hosted Matrix bridge (`mautrix-whatsapp`) or Linked-Device bridge (`whatsmeow` / `Baileys`) → `POST /inbound/message`; (2) *Personal (Mobile):* Android `NotificationListenerService`; (3) *Org/Business:* official WhatsApp Business Cloud API webhook | Choosing between personal convenience and official API stability | Personal accounts lack an official webhook API; reverse-engineered Web libraries carry breakage and ToS/ban risk so bridging stays external to core; iOS blocks cross-app notification reading; Business Cloud API needs Meta Business Portfolio and a dedicated number |
-| **Discord** *(Implemented)* | **Team/Server:** Official Discord Bot Token + persistent Gateway v10 WebSocket (`MESSAGE_CREATE` with `GuildMessages`, `MessageContent`, `DirectMessages` intents) on `src/server.js`/Docker or relay. **Personal:** Android `NotificationListenerService`, Tasker/MacroDroid → `POST /inbound/message`, or opt-in external/self-deployed user-token bridge (`mautrix-discord` / headless client) | Invited servers/channels (Bot) or personal alerts | User-token self-bots carry Discord ToS/ban risk for the user who enables them (keep opt-in and documented; zero developer cost when self-deployed); Gateway requires persistent WebSocket; Discord HTTP Interactions cover slash commands/components only |
+| **WhatsApp Business Cloud API** *(Implemented)* | Official WhatsApp Business Cloud API signed webhook (`X-Hub-Signature-256`) | Orgs and business accounts using an official WhatsApp API number | Requires Meta Business Portfolio and a dedicated number; personal accounts lack an official API (unofficial Web/Linked-Device bridges and OS notification reading are excluded) |
+| **Discord Bot API** *(Implemented)* | Official Discord Bot Token + persistent Gateway v10 WebSocket (`MESSAGE_CREATE` with `GuildMessages`, `MessageContent`, `DirectMessages` intents) on `src/server.js`/Docker or relay | Invited servers and channels via an official bot | Requires inviting the bot and a persistent WebSocket; personal user-token self-bots and OS notification reading are excluded |
 | **Slack, Microsoft Teams & Telegram Bot API** *(Implemented)* | Slack Events API (`message.*`, `app_mention`, signed webhooks) or user OAuth; Teams via MS Graph Change Notifications; Telegram Bot API (`setWebhook`) | Workplace chat and optional Telegram bot feeds | Slack Events API & Telegram Bot webhooks fit serverless HTTP; Teams reuses the MS Graph OAuth/renewal stack; Telegram bots only see chats they join |
-| **Matrix & Event/Ops Streams** *(Implemented)* | Matrix `/sync` or Appservice push (bridge hub for WhatsApp/Signal/iMessage/Instagram); adapters for GitHub/GitLab, Linear/Jira, Sentry/Uptime/Grafana, Home Assistant, SMS, RSS | Bridged networks and high-signal ops/event streams | Matrix Appservice push fits serverless while `/sync` fits long-running workers; ops streams typically use `batchMode: "immediate"` |
+| **Matrix & Event/Ops Streams** *(Implemented)* | Native Matrix `/sync` or Appservice push; adapters for GitHub/GitLab, Linear/Jira, Sentry/Uptime/Grafana, Home Assistant, RSS | Native Matrix rooms and high-signal ops/event streams | Matrix Appservice push fits serverless while `/sync` fits long-running workers; ops streams typically use `batchMode: "immediate"` |
 
 **Sync, Idempotency & Buffering Ports:**
 - `SyncCursorStore` tracks provider watermarks (`historyId`, `deltaLink`, `uidValidity`/`lastUid`, JMAP `state`, Matrix `next_batch`).
@@ -163,8 +165,8 @@ Keep the 9 external push channels in `NOTIFIER_REGISTRY` and add:
 
 ## Target Product Topologies
 
-- **Personal Website:** Single-tenant (`TenantContext = "default"`), capability-token or passkey auth. Ingests via Cloudflare Email Routing, CloudMailin/Resend webhooks, `POST /inbound/message` (Tasker, Shortcuts, n8n), JMAP, BYO-OAuth credentials (personal Testing mode), Telegram MTProto (Node/Docker or relay), and optional Matrix bridges. Runs on Workers AI, BYO cloud key, or local Ollama → external push.
-- **Mobile App (iOS / Android):** Embeds the **portable core** (React Native / Capacitor / JS bridge) with local SQLite (`StateStore` + `ConversationBuffer`) and OS Keychain/Keystore (`SecretVault`). Supports three ingest modes: (1) fully on-device background OAuth/IMAP/JMAP sync (`BGAppRefreshTask` / `WorkManager`, keeping Gmail mail/tokens off remote servers); (2) Android `NotificationListenerService` for local triage of Discord, WhatsApp, SMS, and any app with zero platform APIs (iOS forbids cross-app notification reading, relying on Shortcuts, Telegram MTProto, or Matrix); (3) stateless silent-push APNs/FCM wakeup relay for near-real-time Gmail/MS Graph metadata pings. Runs local decision (`CoreML` / `LiteRT` / `ONNX`) → local quantized LLM (`llama.cpp` / `MLC-LLM`) or self-hosted Ollama → `local-mobile` notifications.
+- **Personal Website:** Single-tenant (`TenantContext = "default"`), capability-token or passkey auth. Ingests via Cloudflare Email Routing, CloudMailin/Resend webhooks, `POST /inbound/message` (Shortcuts, n8n, Zapier, Home Assistant), JMAP, BYO-OAuth credentials (personal Testing mode), Telegram MTProto (Node/Docker or relay), and native Matrix. Runs on Workers AI, BYO cloud key, or local Ollama → external push.
+- **Mobile App (iOS / Android):** Embeds the **portable core** (React Native / Capacitor / JS bridge) with local SQLite (`StateStore` + `ConversationBuffer`) and OS Keychain/Keystore (`SecretVault`). Supports two clean ingest modes: (1) fully on-device background OAuth/IMAP/JMAP/Telegram MTProto/Matrix sync (`BGAppRefreshTask` / `WorkManager`, keeping mail/tokens off remote servers); (2) stateless silent-push APNs/FCM wakeup relay for near-real-time Gmail/MS Graph metadata pings. OS notification reading/scraping and ToS-breaking unofficial bridges/self-bots are out of scope. Runs local decision (`CoreML` / `LiteRT` / `ONNX`) → local quantized LLM (`llama.cpp` / `MLC-LLM`) or self-hosted Ollama → `local-mobile` notifications.
 - **Organization / Multi-Tenant Service:** Horizontally scaled backend with PostgreSQL (`StateStore`), Redis (`DedupeStore` + `ConversationBuffer` + rate limits), and KMS (`SecretVault`). Adds OIDC/SAML SSO (`AuthProvider`), RBAC (`org_admin`, `member`), hierarchical `PromptProfile` merging (`orgLockedPolicies` + `orgDefaults` + `userOverrides`), enterprise M365/Google Workspace/Slack/Teams/Discord Bot/WhatsApp Business Cloud connectors, `afterTriage` audit logs, metering, and org channel or APNs/FCM delivery.
 
 ---
@@ -174,5 +176,5 @@ Keep the 9 external push channels in `NOTIFIER_REGISTRY` and add:
 | Artifact | Recommended Repo | Rationale |
 |----------|------------------|-----------|
 | **Framework Core + Personal Web/Server** | **This repository** (evolving `src/core/`, `src/providers/`, `src/notifiers/` into an exportable boundary such as `@email-triage/core` alongside `src/worker.js`, `src/server.js`, and quick-deploy templates) | Keeps core triage logic, envelopes, buffering, prompt composition, schemas, providers, notifiers, and tests in one versioned source of truth. |
-| **Mobile App (iOS / Android)** | **Separate GitHub repository** (consumes the core package) | Native Xcode/Gradle builds, signing certificates, native ONNX/CoreML/LiteRT bindings, Android `NotificationListenerService`, and app-store release cadences would bloat this repo's CI. |
+| **Mobile App (iOS / Android)** | **Separate GitHub repository** (consumes the core package) | Native Xcode/Gradle builds, signing certificates, native ONNX/CoreML/LiteRT bindings, and app-store release cadences would bloat this repo's CI. |
 | **Organization SaaS Platform** | **Separate (typically private) GitHub repository** (consumes the core package) | Multi-tenant DB migrations, billing, SAML/OIDC SSO, KMS secrets, CASA/enterprise compliance boundaries, and org dashboards have distinct security and deployment lifecycles. |

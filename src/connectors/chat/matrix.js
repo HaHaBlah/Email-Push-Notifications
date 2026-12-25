@@ -1,15 +1,6 @@
 import { normalizeEnvelope } from "../../core/envelope.js";
 import { timingSafeEqualStr } from "../crypto-utils.js";
 
-function inferBridgedProvider(roomId, sender) {
-  const lower = `${roomId} ${sender}`.toLowerCase();
-  if (lower.includes("whatsapp")) return "matrix_whatsapp";
-  if (lower.includes("discord")) return "matrix_discord";
-  if (lower.includes("signal")) return "matrix_signal";
-  if (lower.includes("telegram")) return "matrix_telegram";
-  return "matrix";
-}
-
 export function normalizeMatrixEvent(evt, roomId, options = {}) {
   if (!evt || evt.type !== "m.room.message") return null;
   if (options.myUserId && evt.sender === options.myUserId && options.ignoreSelf !== false) return null;
@@ -20,7 +11,7 @@ export function normalizeMatrixEvent(evt, roomId, options = {}) {
   const isDm = Boolean(options.dmRooms?.includes?.(roomId));
   return normalizeEnvelope({
     messageId: evt.event_id || "",
-    source: { kind: "chat", provider: inferBridgedProvider(roomId, evt.sender || "") },
+    source: { kind: "chat", provider: options.provider || "matrix" },
     accountId: options.accountId || "default",
     conversation: { id: String(roomId || "default"), type: isDm ? "dm" : "group", name: options.roomNames?.[roomId] || String(roomId || "") },
     sender: { id: String(evt.sender || ""), handle: String(evt.sender || ""), displayName: "" },
@@ -40,9 +31,11 @@ export function createMatrixConnector(options = {}) {
     tenant,
     accountId = "default",
     myUserId = "",
+    provider = "matrix",
     fetch: fetchImpl = globalThis.fetch
   } = options;
-  const scope = { tenant, provider: "matrix", accountId };
+  const resolvedProvider = provider || "matrix";
+  const scope = { tenant, provider: resolvedProvider, accountId };
 
   return {
     id: "matrix",
@@ -59,7 +52,7 @@ export function createMatrixConnector(options = {}) {
       const envelopes = [];
       for (const [roomId, room] of Object.entries(data.rooms?.join || {})) {
         for (const evt of room.timeline?.events || []) {
-          const env = normalizeMatrixEvent(evt, roomId, { accountId, myUserId });
+          const env = normalizeMatrixEvent(evt, roomId, { accountId, myUserId, provider: resolvedProvider });
           if (env) envelopes.push(env);
         }
       }
@@ -76,7 +69,7 @@ export function createMatrixConnector(options = {}) {
         return { response: new Response("Unauthorized", { status: 401 }), envelopes: [] };
       }
       const body = await request.json().catch(() => ({}));
-      const envelopes = (body.events || []).map((evt) => normalizeMatrixEvent(evt, evt.room_id, { accountId, myUserId })).filter(Boolean);
+      const envelopes = (body.events || []).map((evt) => normalizeMatrixEvent(evt, evt.room_id, { accountId, myUserId, provider: resolvedProvider })).filter(Boolean);
       return { response: new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } }), envelopes };
     }
   };

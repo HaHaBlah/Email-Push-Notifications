@@ -48,6 +48,7 @@ test("parseSenderIdentity and formatEnvelopeSender handle strings and typed obje
 
 test("normalizeEnvelope normalizes email, chat, event, and notification sources safely", () => {
   assert.ok(VALID_SOURCE_KINDS.has("chat"));
+  assert.ok(VALID_SOURCE_KINDS.has("notification"));
   assert.ok(VALID_CONVERSATION_TYPES.has("group"));
 
   const chat = normalizeEnvelope({
@@ -81,12 +82,13 @@ test("normalizeEnvelope normalizes email, chat, event, and notification sources 
   assert.deepEqual(event.labels, ["ci", "critical"]);
 
   const notification = normalizeEnvelope({
-    source: { kind: "notification", provider: "android" },
-    subject: "WhatsApp",
-    bodyText: "Call me back"
+    source: { kind: "notification", provider: "home-assistant" },
+    subject: "Security",
+    bodyText: "Front door opened"
   });
   assert.equal(notification.source.kind, "notification");
-  assert.equal(notification.bodyText, "Call me back");
+  assert.equal(notification.source.provider, "home-assistant");
+  assert.equal(notification.bodyText, "Front door opened");
 });
 
 test("emailToEnvelope wraps parsed email fields and preserves defaults", () => {

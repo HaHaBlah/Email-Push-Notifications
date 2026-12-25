@@ -167,7 +167,7 @@ export const settingsHtml = `<!DOCTYPE html>
       <div class="hint hidden" id="adminUrlNote">Signed in via HttpOnly cookie — paste your token in Token &amp; Session to generate a tokenized bookmark link.</div>
       <label>Webhook Ingest URL (CloudMailin / Resend Inbound):</label>
       <div class="token-display" id="ingestUrl"></div>
-      <label>Message Webhook URL (Shortcuts / Tasker / n8n / Chat Relay):</label>
+      <label>Message Webhook URL (Webhooks / n8n / Zapier / Custom Relays):</label>
       <div class="token-display" id="ingestMessageUrl"></div>
       <div class="btn-bar">
         <button type="button" class="small" id="copyAdminUrl">Copy Admin URL</button>

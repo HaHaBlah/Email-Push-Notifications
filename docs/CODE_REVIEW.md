@@ -90,7 +90,7 @@ Use `<label> (blocking | non-blocking): <explanation>` (`suggestion` and `nitpic
 ### Reviewer Checklist
 - Confirm the **risk tier** matches [`REVIEW.md#risk-tiers`](../REVIEW.md#risk-tiers) (Tier 2 changes require `@HaHaBlah`).
 - Verify the **evidence packet** backs every claim (`npm run check` + targeted tests).
-- Check [`REVIEW.md#invariants`](../REVIEW.md#invariants) (auth boundaries, **portable core**, rule precedence, quiet hours, fallback loop, `Promise.allSettled`, **self-deploy scope**).
+- Check [`REVIEW.md#invariants`](../REVIEW.md#invariants) (auth boundaries, **portable core**, rule precedence, quiet hours, fallback loop, `Promise.allSettled`, **self-deploy & official-API scope**).
 - Format feedback with Conventional Comments (`path:line`, `<= 3` nits) and approve promptly once overall code health improves with zero blocking issues.
 
 ---

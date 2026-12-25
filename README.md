@@ -44,7 +44,7 @@ Zero required environment variables — after deploying, open your Worker URL (`
 - **Custom domain (Cloudflare Email Routing):** Enable **Email Routing** on your Cloudflare domain, route an address or catch-all to this Worker, deploy, and configure targets in `/settings`.
 - **Self-hosted Node.js / Docker:** Run `npm start` or `docker compose up -d` (set `SQLITE_FILE` and `ENABLE_CONVERSATION_BUFFER=true` for persistent SQLite + chat burst buffering).
 - **Vercel / Deno Deploy / Cloudflare DO:** See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for `vercel.json` + Upstash Redis, `deno.js` + Deno KV, and optional `wrangler.do.jsonc` Durable Object buffering.
-- **Direct connectors & `SecretVault`:** Import `outlook-email-pushover/connectors` for read-only **Telegram MTProto** personal chat (optional `telegram` package on Node/Docker), MS Graph, Gmail API, JMAP, IMAP/IDLE, Slack Events, Discord Bot/relay, WhatsApp Cloud/bridge, Teams, Telegram Bot, Matrix, and ops webhooks. Note that opt-in personal Discord user-token relays carry user-side ToS/ban risk.
+- **Direct connectors & `SecretVault`:** Import `outlook-email-pushover/connectors` for read-only **Telegram MTProto** personal chat (optional `telegram` package on Node/Docker), MS Graph, Gmail API, JMAP, IMAP/IDLE, Slack Events, Discord Bot API, WhatsApp Business Cloud API, Teams, Telegram Bot API, native Matrix, and ops webhooks. Built-in connectors use only official APIs and standard protocols (no ToS-breaking self-bots, unofficial bridges, or OS notification scraping), while `POST /inbound/message`, `MessageSource`, `createConnectorRunner`, `createWebhookRelay`, and the exported core ports keep custom/external integrations easy to plug in.
 
 See [Deployment & Configuration Guide](docs/DEPLOYMENT.md) for CLI flags, environment variables, channel setup gotchas, observability, and rollback steps.
 
@@ -70,7 +70,7 @@ See [`package.json`](package.json) for all available scripts (`test`, `deploy`, 
 - [Deployment & Configuration Guide](docs/DEPLOYMENT.md) — Cloudflare deploy, webhook ingest, custom domain routing, Node.js self-hosting, env vars, observability, and rollback.
 - [Code Review Guide](docs/CODE_REVIEW.md) — shift-left review layers, **evidence packets**, Conventional Comments, and checklists.
 - [Contributing Guide](docs/CONTRIBUTING.md) — PR workflow, coding standards, **offline** testing rules, and doc sync triggers.
-- [Mobile SDK & Android Bridge Guide](docs/MOBILE_BRIDGE.md) — `NotificationListenerService` ingest bridge, mobile runtime port mapping, and grouping/collapsing semantics.
+- [Mobile Runtime SDK Bridge Guide](docs/MOBILE_BRIDGE.md) — mobile runtime port mapping, supported direct-sync/silent-push ingest, and grouping/collapsing semantics.
 - [Project Plan](docs/PLAN.md) — product scope and Phases 1–8 checklists.
 - [User E2E Testing Plan](docs/E2E_TESTING.md) — stage-by-stage **live** **canary** runbooks and **sign-off** contracts (Stages 1–5).
 - [Agent Instructions](AGENTS.md) — repo entry rules, doc triggers, guardrails, and execution workflow.

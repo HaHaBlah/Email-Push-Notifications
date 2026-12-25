@@ -21,15 +21,34 @@ afterEach(() => {
 });
 
 test("normalizeInboundMessagePayload handles canonical and shorthand payloads", () => {
-  const shortcut = normalizeInboundMessagePayload({
-    app: "WhatsApp",
-    sender: "Mom",
-    text: "Call me now",
-    messageId: "wa-1"
+  const event = normalizeInboundMessagePayload({
+    provider: "n8n",
+    eventType: "deploy_failed",
+    sender: "ci-bot",
+    text: "Production build failed",
+    messageId: "evt-shorthand-1"
   });
-  assert.equal(shortcut.source.kind, "notification");
-  assert.equal(shortcut.source.provider, "WhatsApp");
-  assert.equal(shortcut.bodyText, "Call me now");
+  assert.equal(event.source.kind, "event");
+  assert.equal(event.source.provider, "n8n");
+  assert.equal(event.bodyText, "Production build failed");
+
+  const notification = normalizeInboundMessagePayload({
+    app: "HomeAssistant",
+    sender: "Security",
+    text: "Front door opened",
+    messageId: "ha-1"
+  });
+  assert.equal(notification.source.kind, "notification");
+  assert.equal(notification.source.provider, "HomeAssistant");
+  assert.equal(notification.bodyText, "Front door opened");
+
+  const byAppName = normalizeInboundMessagePayload({ appName: "CustomAlert", text: "Ping" });
+  assert.equal(byAppName.source.kind, "notification");
+  assert.equal(byAppName.source.provider, "CustomAlert");
+
+  const bySourceName = normalizeInboundMessagePayload({ sourceName: "ExternalFeed", text: "Update" });
+  assert.equal(bySourceName.source.kind, "event");
+  assert.equal(bySourceName.source.provider, "ExternalFeed");
 
   const chat = normalizeInboundMessagePayload({
     channel: "ops-alerts",

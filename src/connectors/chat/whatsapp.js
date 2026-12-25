@@ -7,23 +7,6 @@ export async function verifyWhatsAppSignature({ appSecret, body, signatureHeader
   return timingSafeEqualStr(expected, signatureHeader);
 }
 
-export function normalizeWhatsAppBridgePayload(payload, options = {}) {
-  return normalizeEnvelope({
-    messageId: payload?.messageId || payload?.id || "",
-    source: { kind: "chat", provider: payload?.bridge || "whatsapp_bridge" },
-    accountId: options.accountId || payload?.accountId || "default",
-    conversation: {
-      id: String(payload?.chatId || payload?.conversationId || payload?.from || "default"),
-      type: payload?.isGroup ? "group" : "dm",
-      name: String(payload?.chatName || payload?.conversationName || payload?.fromName || "")
-    },
-    sender: { id: String(payload?.senderId || payload?.from || ""), displayName: String(payload?.senderName || payload?.fromName || "") },
-    bodyText: String(payload?.text || payload?.body || ""),
-    quotedMessage: payload?.quotedText ? { sender: payload?.quotedSender || "", text: payload.quotedText } : null,
-    signals: { isDirectMessage: !payload?.isGroup, mentionsMe: Boolean(payload?.mentionsMe), isReplyToMe: Boolean(payload?.isReplyToMe) }
-  }, { maxBodyLength: options.maxBodyLength });
-}
-
 export function createWhatsAppCloudConnector(options = {}) {
   const { appSecret = "", verifyToken = "", allowUnsigned = false, accountId = "default" } = options;
   return {
