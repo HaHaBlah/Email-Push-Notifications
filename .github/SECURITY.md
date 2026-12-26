@@ -13,7 +13,7 @@ Security fixes are applied to the latest commit on the `main` branch. Self-hoste
 
 **Please do not report security vulnerabilities through public GitHub issues, discussions, or pull requests.**
 
-Instead, report suspected vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/HaHaBlah/Email-Push-Notifications/security/advisories/new).
+Instead, report suspected vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/Pushin-Mail/core/security/advisories/new).
 
 Please include:
 - A clear description of the vulnerability and affected component or route.

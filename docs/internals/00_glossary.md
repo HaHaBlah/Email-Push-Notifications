@@ -1,6 +1,6 @@
 # Glossary
 
-Shared vocabulary across `outlook-email-pushover`. Architecture and lifecycle constraints live in [01_architecture.md](./01_architecture.md).
+Shared vocabulary across `@pushin-mail/core`. Architecture and lifecycle constraints live in [01_architecture.md](./01_architecture.md).
 
 ## Architecture and triage
 

@@ -1,6 +1,6 @@
 # Code Review Policy
 
-Clean-context review policy for `outlook-email-pushover`. For PR workflow and **evidence packet** examples, see [CONTRIBUTING.md](CONTRIBUTING.md); for test rules and CI layout, see [05_testing-and-review.md](docs/internals/05_testing-and-review.md).
+Clean-context review policy for `@pushin-mail/core`. For PR workflow and **evidence packet** examples, see [CONTRIBUTING.md](CONTRIBUTING.md); for test rules and CI layout, see [05_testing-and-review.md](docs/internals/05_testing-and-review.md).
 
 ## Review Procedure
 

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const USAGE = `Usage: outlook-email-pushover [options]
+export const USAGE = `Usage: pushin-mail-core [options]
 
 Deploy to Cloudflare Workers directly without GitHub.
 

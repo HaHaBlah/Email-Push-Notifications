@@ -1,4 +1,4 @@
-# outlook-email-pushover
+# @pushin-mail/core
 
 AI email and multi-source message triage on Cloudflare Workers, Node.js/Docker, Vercel, and Deno sharing one zero-build **portable core**. Inbound emails, chats, and webhooks are normalized, filtered by deterministic rules, evaluated by selectable AI models, and urgent items dispatch concurrent mobile push notifications.
 

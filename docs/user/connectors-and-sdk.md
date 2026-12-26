@@ -1,29 +1,29 @@
 # Connectors & SDK
 
-Embed `outlook-email-pushover` in Node.js, serverless runtimes, or mobile companion apps, and connect direct official-API email, chat, and event sources.
+Embed `@pushin-mail/core` in Node.js, serverless runtimes, or mobile companion apps, and connect direct official-API email, chat, and event sources.
 
 ## Package Export Subpaths
 
 | Subpath | Contents |
 |---------|----------|
-| `outlook-email-pushover` | Root export bundling core, providers, notifiers, connectors, and `handleRequest` |
-| `outlook-email-pushover/core` | Envelopes, rules, prompt profiles, conversation buffer, sync stores, secret vault, org policy, auth provider helpers, and triage engine |
-| `outlook-email-pushover/providers` | AI provider catalog, LLM invokers, and Stage 1 local decision classifier / cascade |
-| `outlook-email-pushover/notifiers` | All 12 notification channel adapters and Telegram chat discovery |
-| `outlook-email-pushover/connectors` | Official-API email, chat, and event connectors, OAuth token helper, connector runner, and webhook relay |
-| `outlook-email-pushover/app` | Shared Web `Request` / `Response` router (`handleRequest`) |
-| `outlook-email-pushover/server` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore`) |
-| `outlook-email-pushover/worker` | Cloudflare Workers handler (`fetch`, `email`) |
-| `outlook-email-pushover/stores` | State store adapters (KV, memory, Upstash Redis, SQL) |
-| `outlook-email-pushover/types` | Public TypeScript declarations |
-| `outlook-email-pushover/runtimes/vercel` | Vercel Web handler adapter |
-| `outlook-email-pushover/runtimes/deno` | Deno Deploy & Deno KV adapter |
-| `outlook-email-pushover/runtimes/cloudflare-do` | Optional Cloudflare Durable Object conversation buffer |
+| `@pushin-mail/core` | Root export bundling core, providers, notifiers, connectors, and `handleRequest` |
+| `@pushin-mail/core/core` | Envelopes, rules, prompt profiles, conversation buffer, sync stores, secret vault, org policy, auth provider helpers, and triage engine |
+| `@pushin-mail/core/providers` | AI provider catalog, LLM invokers, and Stage 1 local decision classifier / cascade |
+| `@pushin-mail/core/notifiers` | All 12 notification channel adapters and Telegram chat discovery |
+| `@pushin-mail/core/connectors` | Official-API email, chat, and event connectors, OAuth token helper, connector runner, and webhook relay |
+| `@pushin-mail/core/app` | Shared Web `Request` / `Response` router (`handleRequest`) |
+| `@pushin-mail/core/server` | Node.js HTTP server adapter (`createNodeHandler`, `startNodeServer`, `createFileStore`) |
+| `@pushin-mail/core/worker` | Cloudflare Workers handler (`fetch`, `email`) |
+| `@pushin-mail/core/stores` | State store adapters (KV, memory, Upstash Redis, SQL) |
+| `@pushin-mail/core/types` | Public TypeScript declarations |
+| `@pushin-mail/core/runtimes/vercel` | Vercel Web handler adapter |
+| `@pushin-mail/core/runtimes/deno` | Deno Deploy & Deno KV adapter |
+| `@pushin-mail/core/runtimes/cloudflare-do` | Optional Cloudflare Durable Object conversation buffer |
 
 ## Programmatic Node.js Server
 
 ```js
-import { startNodeServer } from "outlook-email-pushover/server";
+import { startNodeServer } from "@pushin-mail/core/server";
 
 await startNodeServer({
   port: 8787,

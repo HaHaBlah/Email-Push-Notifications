@@ -9,11 +9,11 @@ import {
   createStoreBackedSyncCursorStore
 } from "../src/core/sync-stores.js";
 import { createKvStore, createMemoryStore } from "../src/core/store.js";
-import * as pkgRoot from "outlook-email-pushover";
-import * as pkgCore from "outlook-email-pushover/core";
-import * as pkgProviders from "outlook-email-pushover/providers";
-import * as pkgNotifiers from "outlook-email-pushover/notifiers";
-import { handleRequest } from "outlook-email-pushover/app";
+import * as pkgRoot from "@pushin-mail/core";
+import * as pkgCore from "@pushin-mail/core/core";
+import * as pkgProviders from "@pushin-mail/core/providers";
+import * as pkgNotifiers from "@pushin-mail/core/notifiers";
+import { handleRequest } from "@pushin-mail/core/app";
 
 test("createMemoryDedupeStore enforces TTL expiry and tenant/account isolation", async () => {
   let nowMs = 1000;

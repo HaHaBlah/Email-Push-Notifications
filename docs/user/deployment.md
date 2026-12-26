@@ -1,6 +1,6 @@
 # Deployment & Configuration
 
-Deploy `outlook-email-pushover` on Cloudflare Workers, self-hosted Node.js/Docker, Vercel, or Deno Deploy, and configure environment variables, channels, monitoring, and backups.
+Deploy `@pushin-mail/core` on Cloudflare Workers, self-hosted Node.js/Docker, Vercel, or Deno Deploy, and configure environment variables, channels, monitoring, and backups.
 
 ## Deployment Options
 
@@ -9,7 +9,7 @@ Deploy `outlook-email-pushover` on Cloudflare Workers, self-hosted Node.js/Docke
 Deploy directly from a terminal with only a Cloudflare account (no GitHub account or Cloudflare GitHub App required):
 
 ```bash
-npx --yes github:HaHaBlah/Email-Push-Notifications
+npx --yes github:Pushin-Mail/core
 ```
 
 Or from a local checkout:
@@ -53,7 +53,7 @@ Open `https://<your-worker>.<subdomain>.workers.dev/settings?token=<ADMIN_TOKEN>
 
 ### Cloudflare: Custom Domain (Email Routing)
 
-1. Enable **Email Routing** on your Cloudflare domain and route an address or catch-all to the `outlook-email-pushover` Worker.
+1. Enable **Email Routing** on your Cloudflare domain and route an address or catch-all to the `pushin-mail-core` Worker.
 2. Deploy (`npm run quick-deploy` or `npm run deploy`) and configure rules and targets in `/settings?token=<ADMIN_TOKEN>`.
 
 ### Cloudflare: Optional Durable Object Chat Buffering

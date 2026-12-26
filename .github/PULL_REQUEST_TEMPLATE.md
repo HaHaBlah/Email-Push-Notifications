@@ -4,7 +4,7 @@
 Closes #
 
 ## Change Type & Risk Tier
-Select all change types and the highest touched **risk tier** from [`REVIEW.md#risk-tiers`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md#risk-tiers) (highest modified path governs the PR):
+Select all change types and the highest touched **risk tier** from [`REVIEW.md#risk-tiers`](https://github.com/Pushin-Mail/core/blob/main/REVIEW.md#risk-tiers) (highest modified path governs the PR):
 
 - [ ] Bug fix (non-breaking)
 - [ ] Feature (non-breaking)
@@ -30,7 +30,7 @@ Provide sanitized verification output (synthetic values only — keep real token
 - [ ] `npm run check` is **green** (`lint`, `typecheck`, `test`)
 - [ ] Zero JS comments (`local/no-comments`) and unused bindings prefixed with `_`
 - [ ] Tests run 100% **offline** using **synthetic** emails, `createMemoryStore()`, and mocked `fetch` / `env.AI`
-- [ ] Independent **clean-context review** completed against [`REVIEW.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/REVIEW.md)
-- [ ] Existing docs checked for accuracy (`docs/user/`, `docs/internals/`, `docs/operations/`, `README.md`) per [`AGENTS.md#documentation`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/AGENTS.md#documentation)
+- [ ] Independent **clean-context review** completed against [`REVIEW.md`](https://github.com/Pushin-Mail/core/blob/main/REVIEW.md)
+- [ ] Existing docs checked for accuracy (`docs/user/`, `docs/internals/`, `docs/operations/`, `README.md`) per [`AGENTS.md#documentation`](https://github.com/Pushin-Mail/core/blob/main/AGENTS.md#documentation)
 - [ ] Fits **self-deploy & official-API scope** (flat developer cost as users grow; official APIs/standard protocols only — no ToS-breaking adapters or OS notification scraping)
 - [ ] Zero real secrets, `.dev.vars`, or personal PII included

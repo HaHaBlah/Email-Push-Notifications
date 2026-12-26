@@ -80,8 +80,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Docker image
-        run: docker build --tag outlook-email-pushover:ci .
+        run: docker build --tag pushin-mail-core:ci .
       - name: Smoke-test container image
         run: |
-          docker run --rm outlook-email-pushover:ci node --check scripts/start-server.js
-          docker run --rm outlook-email-pushover:ci node --input-type=module -e "import { startNodeServer } from './src/server.js'; import { createNodeSqliteStore } from './src/runtimes/sqlite-store.js'; if (typeof startNodeServer !== 'function' || typeof createNodeSqliteStore !== 'function') process.exit(1); const s = await createNodeSqliteStore(':memory:'); s.close(); console.log('container smoke ok');"
+          docker run --rm pushin-mail-core:ci node --check scripts/start-server.js
+          docker run --rm pushin-mail-core:ci node --input-type=module -e "import { startNodeServer } from './src/server.js'; import { createNodeSqliteStore } from './src/runtimes/sqlite-store.js'; if (typeof startNodeServer !== 'function' || typeof createNodeSqliteStore !== 'function') process.exit(1); const s = await createNodeSqliteStore(':memory:'); s.close(); console.log('container smoke ok');"

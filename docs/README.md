@@ -1,12 +1,12 @@
-# outlook-email-pushover docs
+# @pushin-mail/core docs
 
-## Using outlook-email-pushover
+## Using @pushin-mail/core
 
 - [Deployment & Configuration](./user/deployment.md) — Cloudflare, Node.js/Docker, Vercel, Deno, environment variables, channel gotchas, and backups.
 - [HTTP API & Webhook Reference](./user/http-api.md) — authentication, setup/ingest/settings/diagnostic routes, `TriageResult` schema, and `curl` examples.
 - [Connectors & SDK](./user/connectors-and-sdk.md) — package subpath exports, direct official-API connectors, chat buffering, and mobile runtime bridge.
 
-## Working on outlook-email-pushover
+## Working on @pushin-mail/core
 
 Start with [CONTRIBUTING.md](../CONTRIBUTING.md), the [development runbook](./operations/00_development.md), [REVIEW.md](../REVIEW.md), and [SECURITY.md](../.github/SECURITY.md).
 

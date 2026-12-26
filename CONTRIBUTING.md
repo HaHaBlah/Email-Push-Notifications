@@ -1,4 +1,4 @@
-# Contributing to `outlook-email-pushover`
+# Contributing to `@pushin-mail/core`
 
 ## Pull Request Workflow
 
