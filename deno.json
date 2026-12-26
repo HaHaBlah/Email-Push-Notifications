@@ -1,5 +1,5 @@
 {
-  "name": "outlook-email-pushover",
+  "name": "@pushin-mail/core",
   "exports": "./deno.js",
   "imports": {
     "postal-mime": "npm:postal-mime@^4.2.1"

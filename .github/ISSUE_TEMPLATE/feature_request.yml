@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before proposing a feature, please review [`CONTRIBUTING.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/CONTRIBUTING.md) and [`AGENTS.md`](https://github.com/HaHaBlah/Email-Push-Notifications/blob/main/AGENTS.md) for our self-deploy & official-API scope (flat developer cost as users grow; official APIs and standard protocols only — no ToS-breaking adapters or OS notification scraping).
+        Before proposing a feature, please review [`CONTRIBUTING.md`](https://github.com/Pushin-Mail/core/blob/main/CONTRIBUTING.md) and [`AGENTS.md`](https://github.com/Pushin-Mail/core/blob/main/AGENTS.md) for our self-deploy & official-API scope (flat developer cost as users grow; official APIs and standard protocols only — no ToS-breaking adapters or OS notification scraping).
 
   - type: dropdown
     id: area

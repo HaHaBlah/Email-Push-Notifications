@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting an issue! Please sanitize all tokens, webhook URLs, API keys, and personal email addresses (use `example.com` and `test-token`).
-        **For security vulnerabilities**, do not open a public issue—use [Private Vulnerability Reporting](https://github.com/HaHaBlah/Email-Push-Notifications/security/advisories/new) instead.
+        **For security vulnerabilities**, do not open a public issue—use [Private Vulnerability Reporting](https://github.com/Pushin-Mail/core/security/advisories/new) instead.
 
   - type: dropdown
     id: runtime

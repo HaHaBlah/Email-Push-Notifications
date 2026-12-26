@@ -1,6 +1,6 @@
 # Architecture
 
-Design decisions, ownership boundaries, and cross-component invariants for `outlook-email-pushover`. For shared terms, see [00_glossary.md](./00_glossary.md).
+Design decisions, ownership boundaries, and cross-component invariants for `@pushin-mail/core`. For shared terms, see [00_glossary.md](./00_glossary.md).
 
 ## Ownership and portable-core boundary
 

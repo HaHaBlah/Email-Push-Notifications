@@ -1,6 +1,6 @@
 # Auth and Secrets
 
-Trust boundaries and security invariants for `outlook-email-pushover`. For vulnerability reporting, see [SECURITY.md](../../.github/SECURITY.md).
+Trust boundaries and security invariants for `@pushin-mail/core`. For vulnerability reporting, see [SECURITY.md](../../.github/SECURITY.md).
 
 ## Single authorization gate
 

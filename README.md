@@ -1,4 +1,4 @@
-# outlook-email-pushover
+# @pushin-mail/core
 
 AI email and multi-source message triage that filters noise with deterministic rules and selectable AI models, then sends urgent mobile push alerts across 12 channels. Runs on Cloudflare Workers, self-hosted Node.js/Docker, Vercel, or Deno Deploy.
 
@@ -17,7 +17,7 @@ AI email and multi-source message triage that filters noise with deterministic r
 Deploy directly to Cloudflare with no GitHub account or Cloudflare GitHub App required:
 
 ```bash
-npx --yes github:HaHaBlah/Email-Push-Notifications
+npx --yes github:Pushin-Mail/core
 ```
 
 Or from a local checkout:
@@ -31,7 +31,7 @@ This authenticates via Wrangler OAuth, provisions `SETTINGS_KV` and `AI`, create
 
 ### One-Click Cloudflare Button (Requires GitHub)
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/HaHaBlah/Email-Push-Notifications)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Pushin-Mail/core)
 
 Zero required environment variables — after deploying, open your Worker URL (`/`) and click **Create Workspace & Open Settings** to generate tokens, sign in via an `HttpOnly` session cookie, and configure/test a push channel.
 

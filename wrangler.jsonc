@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "outlook-email-pushover",
+  "name": "pushin-mail-core",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-16",
 

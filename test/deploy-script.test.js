@@ -66,8 +66,8 @@ test("output parsers handle ANSI colors, WRANGLER_OUTPUT_FILE_PATH, and trailing
 
   const esc = String.fromCharCode(27);
   assert.equal(
-    extractWorkerUrl(`Deployed\n  https://outlook-email-pushover.demo.workers.dev/${esc}[39m\nDone`),
-    "https://outlook-email-pushover.demo.workers.dev"
+    extractWorkerUrl(`Deployed\n  https://pushin-mail-core.demo.workers.dev/${esc}[39m\nDone`),
+    "https://pushin-mail-core.demo.workers.dev"
   );
   assert.equal(extractWorkerUrl("No url printed"), null);
 
